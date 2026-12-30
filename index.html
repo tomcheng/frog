@@ -14,20 +14,29 @@
 <canvas id="c"></canvas>
 <script>
 // ---- Feel: tweak these ----
-const HOME_Y = 0.72;       // circle position, fraction of screen height
+const HOME_Y = 0.78;       // frog position, fraction of screen height
 const HOME_R = 34;         // circle radius
 const TONGUE_R = 7;        // tongue half-thickness
 const TONGUE_TIP_R = 14;   // tongue end radius
-const TONGUE_COLOR = '#d45d79';
+const TONGUE_COLOR = '#e84a80';
+const TONGUE_SHADE = '#a81f5e';
+const INK = 1.8;           // black outline thickness, px
+const INK_COLOR = '#14101f';
+const MISPRINT = 2.5;      // offset of the cyan/magenta edges, px (0 = none)
+const WORDS = ['THWAP!', 'SNAP!', 'SPLAT!', 'ZAP!', 'SLURP!'];
+const WORD_TIME = 0.6;     // seconds a word stays up
+const WORD_SIZE = 40;
+const WORD_FONT = "'Futura-CondensedExtraBold', 'HelveticaNeue-CondensedBlack', Impact, 'Arial Black', sans-serif";
+const BOIL = 0.9;          // hand-drawn jitter, px (0 = steady)
 const CATCH_R = 17;        // how close the tongue's end must get to a fly
 const GRAB_R = 80;         // how close a press must be to grab the circle
 const MAX_PULL = 130;      // pull length for a full-power shot, px
-const STRETCH = 26;        // how far the frog's back extends at full pull, px
+const STRETCH = 46;        // how far the frog's back extends at full pull, px
 const MIN_PULL = 15;       // shorter pulls just cancel
-const MAX_REACH = 0.65;    // shot distance at full pull, fraction of screen height
+const MAX_REACH = 0.71;    // shot distance at full pull, fraction of screen height
 const OUT_TIME = 0.16;     // seconds to shoot out
 const BACK_TIME = 0.21;    // seconds to snap back
-const OVERSHOOT = 0.035;   // how far the frog rocks back when the tongue snaps home, fraction of shot distance
+const OVERSHOOT = 0.02;    // how far the frog rocks back when the tongue snaps home, fraction of shot distance
 const SETTLE_TIME = 0.35;  // seconds to wobble to rest after snapping back
 const TARGET_R = 6;
 const TARGET_COUNT = 3;
@@ -54,6 +63,7 @@ let tip = { x: 0, y: 0 };  // tip position relative to home
 let facing = -Math.PI / 2; // direction the frog faces (up)
 let from, to, t = 0;       // current shot
 let pointer = null, grab;
+let word = null;           // sound effect on screen, if any
 
 // Target positions are fractions of the screen; stuck = offset from the tip once caught
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -61,6 +71,18 @@ const newTarget = () => ({
   x: 0.1 + Math.random() * 0.8, y: 0.08 + Math.random() * 0.42, stuck: null,
   vx: 0, vy: 0, goal: null, speed: 0, wait: 0,
 });
+// Replacements start just off the left, right or top edge and fly in
+function flyIn() {
+  const g = newTarget();
+  g.goal = { x: 0.2 + Math.random() * 0.6, y: g.y };
+  g.speed = FLY_SPEED * 1.4;
+  g.wait = 0.8;                                   // head straight in before wandering
+  const edge = Math.floor(Math.random() * 3), out = 30;
+  if (edge === 0) g.x = -out / W;
+  else if (edge === 1) g.x = 1 + out / W;
+  else g.y = -out / H;
+  return g;
+}
 let targets = Array.from({ length: TARGET_COUNT }, newTarget);
 
 canvas.addEventListener('pointerdown', e => {
@@ -127,7 +149,15 @@ function moveFlies(dt) {
   }
 }
 
+const pick = list => list[Math.floor(Math.random() * list.length)];
+function showWord(x, y) {
+  const [burst, color] = pick([['#ffe32e', '#ff2e93'], ['#ff2e93', '#ffe32e'], ['#00b4e6', '#fff']]);
+  x += x < W / 2 ? 95 : -95;                 // beside the tongue, on the roomier side
+  word = { text: pick(WORDS), x, y: y - 15, burst, color, angle: (Math.random() - 0.5) * 0.4, t: 0 };
+}
+
 function update(dt) {
+  if (word && (word.t += dt) > WORD_TIME) word = null;
   if (state === 'idle' || state === 'pull') return;
   const prev = tip;
   if (state === 'out') {
@@ -138,6 +168,7 @@ function update(dt) {
     for (const g of targets) {
       const p = { x: g.x * W - home.x, y: g.y * H - home.y };
       if (!g.stuck && distToSegment(p, prev, tip) < CATCH_R + TARGET_R) {
+        if (!targets.some(o => o.stuck)) showWord(g.x * W, g.y * H);  // one word per shot
         const d = Math.hypot(p.x - tip.x, p.y - tip.y) || 1;
         const k = Math.min(1, TONGUE_TIP_R / d);
         g.stuck = { x: (p.x - tip.x) * k, y: (p.y - tip.y) * k };
@@ -150,7 +181,7 @@ function update(dt) {
     tip = { x: to.x * k, y: to.y * k };
     if (t === 1) {
       state = 'settle'; t = 0;
-      targets = targets.map(g => g.stuck ? newTarget() : g);
+      targets = targets.map(g => g.stuck ? flyIn() : g);
     }
   } else {
     // Swing past home, then a smaller swing or two as it dies out
@@ -161,41 +192,89 @@ function update(dt) {
   }
 }
 
-function circle(x, y, r) {
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+// ---- Comic-print look ----
+// Everything is drawn in passes: offset cyan and magenta copies (misprinted ink),
+// then a black outline, then the real colors on top.
+let flat = null;           // when set, every shape is drawn in this one color
+let grow = 0;              // extra outline around every shape, px
+let unit = 1;              // px per drawing unit, so outlines stay even when scaled
+
+function fill(color) {
+  ctx.fillStyle = flat || color;
+  ctx.fill();
+  if (grow) {
+    ctx.strokeStyle = flat;
+    ctx.lineWidth = 2 * grow / unit;
+    ctx.stroke();
+  }
+}
+function stroke(color, width) {
+  ctx.strokeStyle = flat || color;
+  ctx.lineWidth = width + 2 * grow / unit;
+  ctx.stroke();
+}
+function ellipse(x, y, rx, ry, angle, color) {
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2); fill(color);
+}
+function circle(x, y, r, color) { ellipse(x, y, r, r, 0, color); }
+
+function pass(fn, color, g, x = 0, y = 0) {
+  flat = color; grow = g;
+  ctx.save(); ctx.translate(x, y); fn(); ctx.restore();
+  flat = null; grow = 0;
+}
+// Redraws jitter slightly 12 times a second, like hand-drawn frames
+const jitter = n => {
+  const v = Math.sin((Math.floor(performance.now() / 83) + n) * 127.1) * 43758.5;
+  return (v - Math.floor(v) - 0.5) * BOIL;
+};
+function misprint(fn, offset, g) {
+  pass(fn, '#00b4e6', g, -offset + jitter(1), offset * 0.4 + jitter(2));
+  pass(fn, '#ff2e93', g, offset + jitter(3), -offset * 0.4 + jitter(4));
+}
+function inked(fn) {
+  pass(fn, INK_COLOR, INK, jitter(5) * 0.5, jitter(6) * 0.5);
+  fn();
 }
 
-function ellipse(x, y, rx, ry, angle = 0) {
-  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2); ctx.fill();
+// Dots on a slanted grid; size(x, y) gives each dot's radius as a fraction of the spacing
+function halftone(c, x0, y0, x1, y1, gap, size) {
+  c.beginPath();
+  for (let row = 0, y = y0; y <= y1; row++, y += gap / 2) {
+    for (let x = x0 + (row % 2) * gap / 2; x <= x1; x += gap) {
+      const r = size(x, y) * gap;
+      if (r > gap * 0.04) { c.moveTo(x + r, y); c.arc(x, y, r, 0, Math.PI * 2); }
+    }
+  }
+  c.fill();
 }
 
 // Drawn facing right, then turned to face the way it's flying
 function drawFly(x, y, g) {
   const r = TARGET_R;
-  const flap = Math.sin(performance.now() * 0.09) * 0.3;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(Math.atan2(g.vy, g.vx));
-  ctx.fillStyle = '#2b2b33';
-  ellipse(-r * 0.15, 0, r, r * 0.65);               // body
-  circle(r * 0.85, 0, r * 0.5);                     // head
-  ctx.strokeStyle = '#000';
-  ctx.lineWidth = r * 0.1;
-  for (const side of [-1, 1]) {                     // wings, swept back: just outline and ribs
-    ctx.save();
-    ctx.translate(r * 0.2, side * r * 0.3);
-    ctx.rotate(side * (2.2 + flap));
-    ctx.beginPath();
-    ctx.ellipse(r * 0.95, 0, r * 0.95, r * 0.45, 0, 0, Math.PI * 2);
-    for (const a of [-1.1, 0, 1.1]) {               // ribs fan out from the wing's base to its edge
-      const ex = r * (0.95 + 0.95 * Math.cos(a)), ey = r * 0.45 * Math.sin(a);
-      ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(ex * 0.5, ey * 0.9, ex, ey);
+  const flap = Math.floor(performance.now() / 42) % 2 ? 0.3 : -0.3;
+  const shape = () => {
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(g.vy, g.vx));
+    ellipse(-r * 0.15, 0, r, r * 0.65, 0, INK_COLOR);  // body
+    circle(r * 0.85, 0, r * 0.5, INK_COLOR);           // head
+    for (const side of [-1, 1]) {                      // wings, swept back: just outline and ribs
+      ctx.save();
+      ctx.translate(r * 0.2, side * r * 0.3);
+      ctx.rotate(side * (2.2 + flap));
+      ctx.beginPath();
+      ctx.ellipse(r * 0.95, 0, r * 0.95, r * 0.45, 0, 0, Math.PI * 2);
+      for (const a of [-1.1, 0, 1.1]) {                // ribs fan out from the wing's base to its edge
+        const ex = r * (0.95 + 0.95 * Math.cos(a)), ey = r * 0.45 * Math.sin(a);
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(ex * 0.5, ey * 0.9, ex, ey);
+      }
+      stroke(INK_COLOR, r * 0.12);
+      ctx.restore();
     }
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
+  };
+  misprint(shape, MISPRINT * 0.5, 0);
+  pass(shape, null, 0);
 }
 
 // Straight: wide at the mouth, narrowing, then swelling gradually into a soft rounded lobe.
@@ -204,24 +283,32 @@ function drawTongue(length, r) {
   const N = 32, pts = [];
   for (let i = 0; i <= N; i++) {
     const x = length * i / N;
-    const base = 0.7 * Math.exp(-Math.max(0, x - HOME_R) / 60);       // extra width near the mouth
+    const base = 0.3 * Math.exp(-Math.max(0, x - HOME_R) / 60);       // extra width near the mouth
     const e = Math.max(0, 1 - (length - x) / (r * 5));
     const end = e * e * (3 - 2 * e);                                  // smooth swell into the lobe
     pts.push({ x, w: TONGUE_R * (1 + base * (1 - end)) + (r - TONGUE_R) * end });
   }
-  ctx.fillStyle = TONGUE_COLOR;
+  const outline = () => {
+    ctx.beginPath();
+    for (const p of pts) ctx.lineTo(p.x, -p.w);
+    ctx.ellipse(length, 0, r * 1.25, r, 0, -Math.PI / 2, Math.PI / 2);
+    for (const p of [...pts].reverse()) ctx.lineTo(p.x, p.w);
+    ctx.closePath();
+  };
+  const shape = () => { outline(); fill(TONGUE_COLOR); };
+  misprint(shape, MISPRINT, INK);
+  inked(shape);
+  // Dotted shade along one side, hard-edged shine along the other
+  ctx.save();
+  outline();
+  ctx.clip();
+  ctx.fillStyle = TONGUE_SHADE;
+  halftone(ctx, 0, 0, length + r * 1.3, r, 5, (x, y) => 0.1 + 0.4 * y / r);
+  ctx.restore();
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  for (const p of pts) ctx.lineTo(p.x, p.w);
-  for (const p of [...pts].reverse()) ctx.lineTo(p.x, -p.w);
-  ctx.fill();
-  ellipse(length, 0, r * 1.25, r);                                    // rounded end
-  // Wet shine along one side
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-  ctx.lineWidth = TONGUE_R * 0.4;
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.beginPath();
-  for (const p of pts) ctx.lineTo(p.x, -p.w * 0.45);
-  ctx.stroke();
+  for (const p of pts) if (p.x > length * 0.3) ctx.lineTo(p.x, -p.w * 0.5);
+  stroke('#ffc2d8', TONGUE_R * 0.35);
 }
 
 // Seen from above, facing right. Drawn in units of HOME_R.
@@ -230,100 +317,168 @@ function drawFrog(pull) {
   const extend = STRETCH / HOME_R * (1 - (1 - pull) ** 2);  // gives easily at first, then resists
   const X = x => x < 0.3 ? x - extend * (0.3 - x) / 1.3 : x;
   const thin = 1 - 0.18 * pull;                             // body narrows as it lengthens
-  const line = (color, width, ...p) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
+  const rear = X(-0.7) + 0.7;                               // how far the back legs have slid
+
+  const polygon = (color, ...p) => {
     ctx.beginPath();
     for (const [x, y] of p) ctx.lineTo(x, y);
-    ctx.stroke();
+    ctx.closePath();
+    fill(color);
   };
-  const toes = (x, y, ends) => {
-    for (const [tx, ty] of ends) {
-      line('#7fa648', 0.07, [x, y], [tx, ty]);
-      ctx.fillStyle = '#93b85a';
-      circle(tx, ty, 0.06);
+  // Tapered limb through points of [x, y, half-width]
+  const limb = (color, ...p) => {
+    for (let i = 0; i < p.length; i++) {
+      const [x, y, w] = p[i];
+      circle(x, y, w, color);
+      if (!i) continue;
+      const [px, py, pw] = p[i - 1];
+      const l = Math.hypot(x - px, y - py), nx = -(y - py) / l, ny = (x - px) / l;
+      polygon(color, [px + nx * pw, py + ny * pw], [x + nx * w, y + ny * w],
+                     [x - nx * w, y - ny * w], [px - nx * pw, py - ny * pw]);
     }
   };
-
-  ctx.save();
-  ctx.scale(HOME_R, HOME_R);
-  ctx.lineCap = ctx.lineJoin = 'round';
-
-  for (const side of [-1, 1]) {
+  const toes = (x, y, ends) => {
+    for (const [tx, ty] of ends) limb('#b6e03a', [x, y, 0.045], [tx, ty, 0.065]);
+  };
+  const mirrored = fn => {
+    for (const side of [-1, 1]) { ctx.save(); ctx.scale(1, side); fn(side); ctx.restore(); }
+  };
+  const inUnits = fn => () => {
     ctx.save();
-    ctx.scale(1, side);
-    // Folded back leg: foot, shin, thigh
-    ctx.save();
-    ctx.translate(X(-0.6) + 0.6, 0);
-    toes(-0.8, 1.0, [[-0.35, 1.38], [-0.58, 1.5], [-0.85, 1.5], [-1.08, 1.36]]);
-    line('#4c8a2b', 0.22, [-0.05, 0.98], [-0.8, 1.0]);
-    line('#5d9e35', 0.38, [-0.65, 0.45], [-0.1, 0.9]);
-    line('#3f7524', 0.07, [-0.42, 0.78], [-0.3, 0.62]);      // bands on the thigh
-    line('#3f7524', 0.07, [-0.24, 0.93], [-0.12, 0.76]);
+    ctx.scale(HOME_R, HOME_R);
+    unit = HOME_R;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    fn();
+    unit = 1;
     ctx.restore();
-    // Front leg
-    toes(0.78, 0.98, [[1.08, 0.86], [1.12, 1.03], [1.02, 1.2], [0.82, 1.26]]);
-    line('#5d9e35', 0.2, [0.3, 0.5], [0.42, 0.9], [0.78, 0.98]);
-    ctx.restore();
-  }
+  };
 
-  // Body and head, one tapered shape
-  const skin = ctx.createRadialGradient(0.05, 0, 0.1, 0, 0, 1.15);
-  skin.addColorStop(0, '#94d154');
-  skin.addColorStop(0.6, '#74b53f');
-  skin.addColorStop(1, '#4c8a2b');
-  ctx.fillStyle = skin;
-  ctx.beginPath();
-  ctx.moveTo(1.15, 0);
-  ctx.bezierCurveTo(1.13, 0.3, 0.8, 0.52, 0.5, 0.56);
-  ctx.bezierCurveTo(X(0.2), 0.6 * thin, X(0), 0.74 * thin, X(-0.3), 0.68 * thin);
-  ctx.bezierCurveTo(X(-0.7), 0.6 * thin, X(-1), 0.35, X(-1), 0);
-  ctx.bezierCurveTo(X(-1), -0.35, X(-0.7), -0.6 * thin, X(-0.3), -0.68 * thin);
-  ctx.bezierCurveTo(X(0), -0.74 * thin, X(0.2), -0.6 * thin, 0.5, -0.56);
-  ctx.bezierCurveTo(0.8, -0.52, 1.13, -0.3, 1.15, 0);
-  ctx.fill();
-
-  // Darker blotches down the back
-  ctx.fillStyle = 'rgba(52, 98, 28, 0.5)';
-  ellipse(X(0.12), 0.13, 0.13, 0.09, 0.3);
-  ellipse(X(-0.2), -0.17, 0.16, 0.1, -0.2);
-  ellipse(X(-0.45), 0.14, 0.14, 0.1, 0.4);
-  ellipse(X(-0.72), -0.08, 0.1, 0.07);
-  ellipse(0.38, -0.1, 0.09, 0.06, 0.5);
-
-  for (const side of [-1, 1]) {
+  // Arms reaching forward, back legs tucked and ready to spring
+  const legs = inUnits(() => mirrored(() => {
     ctx.save();
-    ctx.scale(1, side);
-    // Pale ridge from the eye down the back
-    ctx.strokeStyle = 'rgba(214, 236, 150, 0.8)';
-    ctx.lineWidth = 0.06;
+    ctx.translate(rear, 0);
+    toes(-0.84, 0.88, [[-0.5, 1.2], [-0.74, 1.31], [-1.0, 1.27], [-1.19, 1.1]]);
+    limb('#1e9447', [-0.14, 0.72, 0.12], [-0.84, 0.88, 0.06]);
+    limb('#3dbb3f', [-0.72, 0.2, 0.22], [-0.14, 0.72, 0.13]);
+    ctx.restore();
+    toes(1.14, 0.74, [[1.5, 0.54], [1.56, 0.74], [1.46, 0.94], [1.22, 1.06]]);
+    limb('#3dbb3f', [0.2, 0.32, 0.14], [0.54, 0.77, 0.09], [1.14, 0.74, 0.055]);
+  }));
+
+  // Slim body: wedge head, wide shoulders, narrow waist
+  const bodyPath = () => {
+    const h = 0.48 * thin;
     ctx.beginPath();
-    ctx.moveTo(0.35, 0.42);
-    ctx.quadraticCurveTo(X(-0.2), 0.56 * thin, X(-0.8), 0.28);
-    ctx.stroke();
-    // Eye: lid, gold iris, wide pupil
-    ctx.fillStyle = '#5d9e35';
-    circle(0.58, 0.44, 0.24);
-    ctx.fillStyle = '#d9a733';
-    circle(0.61, 0.48, 0.175);
-    ctx.fillStyle = '#17130a';
-    ellipse(0.62, 0.49, 0.13, 0.08);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-    circle(0.67, 0.44, 0.035);
-    // Nostril
-    ctx.fillStyle = '#35611f';
-    circle(1.0, 0.11, 0.03);
+    ctx.moveTo(1.26, 0);
+    ctx.bezierCurveTo(1.26, 0.22, 1.02, 0.38, 0.74, 0.41);
+    ctx.bezierCurveTo(0.58, 0.42, 0.5, 0.34, 0.4, 0.35);
+    ctx.bezierCurveTo(X(0.25), 0.37, X(0.15), h, X(0), h);
+    ctx.bezierCurveTo(X(-0.3), h * 0.92, X(-0.45), h * 0.6, X(-0.65), h * 0.64);
+    ctx.bezierCurveTo(X(-0.85), h * 0.68, X(-1.04), h * 0.45, X(-1.04), 0);
+    ctx.bezierCurveTo(X(-1.04), -h * 0.45, X(-0.85), -h * 0.68, X(-0.65), -h * 0.64);
+    ctx.bezierCurveTo(X(-0.45), -h * 0.6, X(-0.3), -h * 0.92, X(0), -h);
+    ctx.bezierCurveTo(X(0.15), -h, X(0.25), -0.37, 0.4, -0.35);
+    ctx.bezierCurveTo(0.5, -0.34, 0.58, -0.42, 0.74, -0.41);
+    ctx.bezierCurveTo(1.02, -0.38, 1.26, -0.22, 1.26, 0);
+    ctx.closePath();
+  };
+  const body = inUnits(() => {
+    bodyPath();
+    fill('#66d636');
+    mirrored(() => ellipse(0.66, 0.36, 0.28, 0.19, -0.35, '#3dbb3f'));  // eyelids
+  });
+  const details = inUnits(() => {
+    ctx.save();
+    bodyPath();
+    ctx.clip();
+    // Dotted shade, heavier toward the rear and edges
+    ctx.fillStyle = '#1e9447';
+    halftone(ctx, X(-1.04), -0.525, 1.26, 0.53, 0.15, (x, y) => 0.42 * Math.min(1, Math.max(0, -x * 0.4 + Math.abs(y) * 0.9)));
+    // Sharp chevrons down the back
+    for (const [x, w] of [[0.28, 0.2], [-0.08, 0.26], [-0.42, 0.2], [-0.72, 0.13]]) {
+      polygon('#12693a', [X(x), 0], [X(x - 0.2), w], [X(x - 0.12), 0], [X(x - 0.2), -w]);
+    }
     ctx.restore();
-  }
+    mirrored(side => {
+      // Bright streak from the eye down the back, tapering to a point
+      ctx.beginPath();
+      ctx.moveTo(0.42, 0.22);
+      ctx.quadraticCurveTo(X(-0.1), 0.42 * thin, X(-0.85), 0.14);
+      ctx.quadraticCurveTo(X(-0.1), 0.3 * thin, 0.42, 0.22);
+      fill('#e6ff5c');
+      // Eye: slanted, inked rim, gold iris, narrow pupil
+      ellipse(0.69, 0.4, 0.23, 0.165, -0.35, INK_COLOR);
+      ellipse(0.69, 0.4, 0.18, 0.12, -0.35, '#ffc81f');
+      ellipse(0.72, 0.39, 0.12, 0.055, -0.35, INK_COLOR);
+      circle(0.76, 0.4 - side * 0.05, 0.035, '#fff');
+      ellipse(1.1, 0.09, 0.045, 0.025, -0.5, INK_COLOR);     // nostril
+    });
+  });
+
+  misprint(() => { legs(); body(); }, MISPRINT, INK);
+  inked(legs);
+  inked(body);
+  details();
+}
+
+// Comic sound effect where a fly was caught: a jagged burst with uneven, slanted letters
+function drawWord() {
+  const age = Math.floor(word.t * 12) / 12;                  // moves in 12 steps a second
+  const scale = age < 0.08 ? 0.7 : age < 0.16 ? 1.2 : 1;
+  ctx.save();
+  ctx.font = `900 ${WORD_SIZE}px ${WORD_FONT}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  const letters = [...word.text].map((ch, i) => ({ ch, w: ctx.measureText(ch).width * 1.02, i }));
+  const width = letters.reduce((sum, l) => sum + l.w, 0);
+  const rx = width / 2 + 26, ry = WORD_SIZE * 0.95;
+  const x = rx * 2 > W ? W / 2 : clamp(word.x, rx, W - rx);   // keep it on screen
+  ctx.translate(x, Math.max(ry + 8, word.y));
+  ctx.rotate(word.angle);
+  ctx.scale(scale, scale);
+
+  const burst = () => {
+    ctx.beginPath();
+    for (let i = 0; i < 28; i++) {
+      const a = i / 28 * Math.PI * 2;
+      const k = i % 2 ? 0.72 : 0.95 + 0.2 * Math.sin(i * 5.3 + word.angle * 40);
+      ctx.lineTo(Math.cos(a) * rx * k, Math.sin(a) * ry * k);
+    }
+    ctx.closePath();
+    fill(word.burst);
+  };
+  const text = () => {
+    ctx.transform(1, 0, -0.2, 1, 0, 0);                       // slant
+    let lx = -width / 2;
+    for (const { ch, w, i } of letters) {
+      ctx.save();
+      ctx.translate(lx + w / 2, i % 2 ? 3 : -3);
+      ctx.rotate(i % 2 ? 0.07 : -0.07);
+      ctx.fillStyle = flat || word.color;
+      ctx.strokeStyle = flat;
+      ctx.lineWidth = grow * 2;
+      if (grow) ctx.strokeText(ch, -w / 2, 0);
+      ctx.fillText(ch, -w / 2, 0);
+      ctx.restore();
+      lx += w;
+    }
+  };
+  misprint(burst, MISPRINT, INK);
+  inked(burst);
+  pass(text, INK_COLOR, INK * 1.6, 2.5, 2.5);                 // heavy drop shadow
+  pass(text, INK_COLOR, INK * 1.6);
+  pass(text, null, 0);
   ctx.restore();
 }
 
 function draw() {
   ctx.clearRect(0, 0, W, H);
+  if (word) drawWord();
 
   // Face away from the pull, and along the shot
   if (state === 'pull' && Math.hypot(tip.x, tip.y) > 4) facing = Math.atan2(-tip.y, -tip.x);
-  // How far the tip is in front of the frog (tongue) or behind it (stretched back)
+  // How far the tip is in front of the frog (tongue) or behind it (pulled back)
   const d = tip.x * Math.cos(facing) + tip.y * Math.sin(facing);
 
   const inFrogSpace = fn => {
