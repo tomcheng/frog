@@ -3,7 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>frog</title>
+<title>Frog</title>
+<meta name="theme-color" content="#18171a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #18171a; overscroll-behavior: none; }
   canvas { position: fixed; inset: 0; margin: 0 auto; width: min(100%, 62vh); height: 100%; touch-action: none;
@@ -652,8 +656,21 @@ function frame(now) {
 loadArt().then(() => { paintScene(); requestAnimationFrame(frame); });
 </script>
 <script>
-// Dev only: reload when this file changes on the server. Skipped on the real site.
+// Installable, and playable offline. Off on the local network, where it would get in the way of live reload.
 const local = /^(localhost|127\.|10\.|192\.168\.)/.test(location.hostname);
+if (!local && 'serviceWorker' in navigator) addEventListener('load', async () => {
+  try {
+    await navigator.serviceWorker.register('sw.js');
+    // The first visit loads before the service worker is running, so save what it used
+    const cache = await caches.open('frog');
+    const used = performance.getEntriesByType('resource').map(r => r.name);
+    const here = new URL('./', location).href;
+    await cache.addAll([...new Set([here, ...used.filter(u => u.startsWith(here) && !u.endsWith('sw.js'))])]);
+  } catch (e) { console.warn('No offline copy:', e); }
+});
+</script>
+<script>
+// Dev only: reload when this file changes on the server. Skipped on the real site (local is set above).
 let version = null;
 if (local) setInterval(async () => {
   try {
