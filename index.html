@@ -652,9 +652,10 @@ function frame(now) {
 loadArt().then(() => { paintScene(); requestAnimationFrame(frame); });
 </script>
 <script>
-// Dev only: reload when this file changes on the server
+// Dev only: reload when this file changes on the server. Skipped on the real site.
+const local = /^(localhost|127\.|10\.|192\.168\.)/.test(location.hostname);
 let version = null;
-setInterval(async () => {
+if (local) setInterval(async () => {
   try {
     const res = await fetch(location.href, { method: 'HEAD', cache: 'no-store' });
     const v = res.ok && res.headers.get('Last-Modified');
