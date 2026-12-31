@@ -16,9 +16,10 @@
 // ---- Feel: tweak these ----
 const HOME_Y = 0.78;       // frog's mouth, fraction of screen height
 const FROG_SIZE = 0.7;     // frog, tongue and trash can, 1 = the art's own size
-const WORD_TIME = 0.6;     // seconds SLURP or BZZT stays up
+const CATCH_WORDS = ['slurp', 'snap', 'thwip', 'thwap'];
+const WORD_TIME = 0.6;     // seconds a word stays up
 const TICK_TIME = 0.2;     // seconds the impact lines show on a catch
-const NEAR_MISS_R = 65;    // a miss this close to a fly shows BZZT, px
+const NEAR_MISS_R = 65;    // a miss this close to a fly counts as a near miss, px
 const CATCH_ZONE = 40;     // only the last this many px of a shot can catch
 const CATCH_R = 17;        // how close the tongue's end must get to a fly
 const GRAB_R = 90;         // how close to the middle of the frog a press must be to grab it
@@ -30,8 +31,8 @@ const MIN_PULL = 15;       // shorter pulls just cancel
 const MAX_REACH = 0.84;    // shot distance at full pull, fraction of screen height
 const OUT_TIME = 0.16;     // seconds to shoot out
 const BACK_TIME = 0.21;    // seconds to snap back
-const OVERSHOOT = 0.02;    // how far the frog rocks back when the tongue snaps home, fraction of shot distance
-const SETTLE_TIME = 0.35;  // seconds to wobble to rest after snapping back
+const RATTLE = 2.6;        // how far the lid tips when the tongue snaps home, degrees
+const RATTLE_TIME = 0.55;  // seconds the lid takes to settle
 const TARGET_R = 6;        // fly size for catching, px
 const FLY_SIZE = 0.58;     // drawn size, 1 = the art's own size
 const STUCK_R = 5;         // how far from the tongue's end a caught fly can sit, px
@@ -43,7 +44,7 @@ const FLY_DART = 110;      // furthest a fly goes before changing direction, px
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
-const scene = document.createElement('canvas');    // alley and trash can, painted once per screen size
+const scene = document.createElement('canvas');    // alley and can, painted once per screen size
 
 // ---- Art: sizes and anchors in art pixels, from the pack's manifest ----
 const ART_W = 1280, ART_H = 2856;
@@ -53,7 +54,8 @@ const TIP_JOIN = 240;                              // tongue end piece covers th
 const INK = '#18171a';
 const ART = {                                      // w, h, then the anchor inside the piece
   'background':      { w: 1280, h: 2856, x: 0, y: 0 },
-  'trash-can':       { w: 930, h: 639, x: 0, y: 0 },
+  'can-body':        { w: 930, h: 639, x: 0, y: 0 },
+  'can-lid':         { w: 930, h: 639, x: 0, y: 0 },
   'frog-body':       { w: 740, h: 550, x: 0, y: 0 },
   'frog-eyes':       { w: 332, h: 231, x: 166, y: 194.2, svg: true },
   'frog-triangle':   { w: 332, h: 231, x: 166, y: 194.2, svg: true },
@@ -62,6 +64,9 @@ const ART = {                                      // w, h, then the anchor insi
   'fly-buzz':        { w: 49, h: 78, x: -58, y: 54 },
   'slurp':           { w: 694, h: 300, x: 381, y: 155 },
   'bzzt':            { w: 227, h: 140, x: 12, y: 129 },
+  'snap':           { w: 740, h: 312, x: 344, y: 161, svg: true },
+  'thwip':          { w: 698, h: 271, x: 383, y: 131, svg: true },
+  'thwap':          { w: 800, h: 271, x: 370, y: 131, svg: true },
   'catch-ticks':     { w: 206, h: 82, x: 103, y: 149 },
 };
 const loadImage = src => new Promise((done, fail) => {
@@ -105,7 +110,7 @@ function resize() {
   paintScene();
 }
 function paintScene() {
-  if (!ART['trash-can'].img) return;               // art still loading
+  if (!ART['can-body'].img) return;               // art still loading
   scene.width = canvas.width; scene.height = canvas.height;
   const c = scene.getContext('2d'), dpr = canvas.width / W;
   const use = v => c.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.x, dpr * v.y);
@@ -113,18 +118,19 @@ function paintScene() {
   use(view);
   sprite('background', 0, 0, c);
   use(frogView);
-  sprite('trash-can', 175, 2524, c);
+  sprite('can-body', 175, 2524, c);
 }
 addEventListener('resize', resize);
 resize();
 
-// state: 'idle' | 'pull' | 'out' | 'back' | 'settle'
+// state: 'idle' | 'pull' | 'out' | 'back'
 let state = 'idle';
 let tip = { x: 0, y: 0 };  // tip position relative to home
 let facing = -Math.PI / 2; // direction the frog faces (up)
 let from, to, t = 0;       // current shot
 let pointer = null, grab;
-let effect = null;         // SLURP or BZZT on screen, if any: { kind, fly, t, ... }
+let effect = null;         // word on screen, if any: { kind, word, fly, t, ... }
+let rattle = null;         // lid clattering after a shot, if it is: { t, power, side }
 let nearest = null;        // closest a fly has been to the tongue's end this shot
 
 // Target positions are fractions of the screen; stuck = offset from the tip once caught
@@ -148,7 +154,7 @@ function flyIn() {
 let targets = Array.from({ length: TARGET_COUNT }, newTarget);
 
 canvas.addEventListener('pointerdown', e => {
-  if (state !== 'idle' && state !== 'settle') return;
+  if (state !== 'idle') return;
   const middle = home.y + 190 * frogView.scale;
   if (Math.hypot(e.clientX - canvas.offsetLeft - home.x, e.clientY - middle) > GRAB_R) return;
   pointer = e.pointerId;
@@ -235,8 +241,16 @@ function dodge(g) {
   g.vy = best.dy / (best.far || 1) * DODGE_SPEED;
 }
 
+// A random catch word, but never the same one twice in a row
+let lastWord = null;
+function catchWord() {
+  const others = CATCH_WORDS.filter(w => w !== lastWord);
+  return lastWord = others[Math.floor(Math.random() * others.length)];
+}
+
 function update(dt) {
   if (effect && (effect.t += dt) > WORD_TIME) effect = null;
+  if (rattle && (rattle.t += dt) > RATTLE_TIME) rattle = null;
   if (state === 'idle' || state === 'pull') return;
   const prev = tip;
   if (state === 'out') {
@@ -254,7 +268,7 @@ function update(dt) {
       const gap = distToSegment(p, start, tip);
       if (!g.stuck && (!nearest || gap < nearest.gap)) nearest = { fly: g, gap };
       if (!g.stuck && gap < CATCH_R + TARGET_R) {
-        if (!targets.some(o => o.stuck)) effect = { kind: 'catch', fly: g, x: g.x, y: g.y, t: 0 };  // one per shot
+        if (!targets.some(o => o.stuck)) effect = { kind: 'catch', word: catchWord(), fly: g, x: g.x, y: g.y, t: 0 };  // one per shot
         const d = Math.hypot(p.x - tip.x, p.y - tip.y) || 1;
         const k = Math.min(1, STUCK_R / d);
         g.stuck = { x: (p.x - tip.x) * k, y: (p.y - tip.y) * k };
@@ -265,23 +279,24 @@ function update(dt) {
       if (nearest && nearest.gap < NEAR_MISS_R && !targets.some(g => g.stuck)) {
         const g = nearest.fly;
         dodge(g);
-        effect = { kind: 'miss', fly: g, below: g.goal.y < 0.16, t: 0 };
+        effect = { kind: 'miss', word: 'bzzt', fly: g, below: g.goal.y < 0.16, t: 0 };
       }
     }
-  } else if (state === 'back') {
+  } else {
     t = Math.min(1, t + dt / BACK_TIME);
     const k = 1 - t ** 3;
     tip = { x: to.x * k, y: to.y * k };
     if (t === 1) {
-      state = 'settle'; t = 0;
+      state = 'idle';
+      tip = { x: 0, y: 0 };
       targets = targets.map(g => g.stuck ? flyIn() : g);
+      if (to.y < 0) {                              // a real shot landing, not a cancelled pull
+        const power = 0.5 + 0.5 * Math.min(1, Math.hypot(to.x, to.y) / (MAX_REACH * H));
+        // Knocked away from where the tongue came from, so the lid lifts on that side first
+        const side = Math.abs(to.x) > 20 ? -Math.sign(to.x) : Math.random() < 0.5 ? -1 : 1;
+        rattle = { t: 0, power, side };
+      }
     }
-  } else {
-    // Swing past home, then a smaller swing or two as it dies out
-    t = Math.min(1, t + dt / SETTLE_TIME);
-    const k = -OVERSHOOT * Math.sin(t * Math.PI * 3) * (1 - t) ** 2;
-    tip = { x: to.x * k, y: to.y * k };
-    if (t === 1) { tip = { x: 0, y: 0 }; state = 'idle'; }
   }
 }
 
@@ -315,10 +330,28 @@ function drawTongue(length) {
   });
 }
 
+// Runs fn with the lid's tilt applied. The lid rocks from one edge to the other on the can's rim,
+// quicker and smaller each time, like a dropped plate. Whatever sits on it moves along.
+const LID = { left: 200, right: 1080, y: 2690 };   // where the lid rests on the rim
+function onLid(fn) {
+  ctx.save();
+  if (rattle) {
+    const k = rattle.t / RATTLE_TIME;
+    const tilt = rattle.side * rattle.power * RATTLE * (1 - k) ** 1.6 * Math.sin(Math.PI * (4 * k + 4 * k * k));
+    const x = tilt > 0 ? LID.right : LID.left;     // the edge that stays down
+    ctx.translate(x, LID.y);
+    ctx.rotate(tilt * Math.PI / 180);
+    ctx.translate(-x, -LID.y);
+  }
+  fn();
+  ctx.restore();
+}
+
 // pull = 0 to 1: slides a stem out behind the triangle to make an arrow that points along the shot
 function drawFrog(pull) {
   sprite('frog-body', 270, 2067);
-  const back = 12 * pull;                          // head draws back slightly
+  const jolt = rattle ? 20 * rattle.power * Math.exp(-rattle.t / 0.07) : 0;
+  const back = 12 * pull + jolt;                   // head draws back with the pull, and jolts as the tongue lands
   const x = NECK.x - Math.sin(headAngle) * back, y = NECK.y + Math.cos(headAngle) * back;
   turned(x, y, headAngle * HEAD_TURN, () => sprite('frog-eyes', 0, 0));
   turned(x, y, headAngle * (HEAD_TURN + (1 - HEAD_TURN) * pointing), () => {
@@ -394,7 +427,7 @@ function beside(name, x, y, side, gap, lift) {
 }
 
 function drawEffect() {
-  const { kind, fly, t } = effect;
+  const { kind, fly, t, word: name } = effect;
   const beat = Math.floor(t * 12) / 12;            // pops in, moving in 12 steps a second
   const pop = beat < 0.08 ? 0.7 : beat < 0.16 ? 1.15 : 1;
   const word = (name, p) => {
@@ -406,12 +439,12 @@ function drawEffect() {
   };
   if (kind === 'catch') {
     const at = toArt(effect.x * W, effect.y * H);
-    word('slurp', beside('slurp', at.x, at.y, at.x < ART_W / 2 ? 1 : -1, 95, 38));
+    word(name, beside(name, at.x, at.y, at.x < ART_W / 2 ? 1 : -1, 95, 38));
   } else {
     const at = flyAt(fly);
     // Rides above the fly as it shoots away, or below it near the top of the screen
-    const a = ART.bzzt, from = toArt(0, 0), to = toArt(W, H);
-    word('bzzt', { x: clamp(at.x - a.w / 2 + a.x, from.x + 14 + a.x, to.x - 14 - (a.w - a.x)),
+    const a = ART[name], from = toArt(0, 0), to = toArt(W, H);
+    word(name, { x: clamp(at.x - a.w / 2 + a.x, from.x + 14 + a.x, to.x - 14 - (a.w - a.x)),
                    y: at.y + (effect.below ? 185 : -65) });
   }
 }
@@ -429,7 +462,8 @@ function draw() {
 
   // How far the tip is in front of the frog (tongue) or behind it (pulled back), on screen
   const d = tip.x * Math.cos(facing) + tip.y * Math.sin(facing);
-  if (d > 0 && state !== 'settle') inView(frogView, () => drawTongue(d / frogView.scale));
+  inView(frogView, () => onLid(() => sprite('can-lid', 175, 2524)));
+  if (d > 0) inView(frogView, () => drawTongue(d / frogView.scale));
 
   // A caught fly rides on the tongue and goes behind the frog with it
   inView(view, () => { for (const g of targets) if (g.stuck) {
@@ -444,11 +478,7 @@ function draw() {
     }
   } });
 
-  const rock = state === 'settle' ? d / frogView.scale : 0;   // rocks back and forth after a shot
-  inView(frogView, () => {
-    ctx.translate(Math.cos(facing) * rock, Math.sin(facing) * rock);
-    drawFrog(state === 'settle' ? 0 : clamp(-d / MAX_PULL, 0, 1));
-  });
+  inView(frogView, () => onLid(() => drawFrog(clamp(-d / MAX_PULL, 0, 1))));
 
   inView(view, () => {
     for (const g of targets) if (!g.stuck) {
