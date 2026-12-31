@@ -26,7 +26,7 @@ const GRAB_R = 90;         // how close to the middle of the frog a press must b
 const MAX_TURN = 1.05;     // how far the frog can aim either side of straight up, radians (60 degrees)
 const MAX_PULL = 130;      // pull length for a full-power shot, px
 const STEM_LENGTH = 85;    // how far the arrow's stem comes out at full pull, px
-const HEAD_TURN = 0.6;     // how much of the aim angle the head turns
+const HEAD_TURN = 0.75;    // how much of the aim angle the head turns
 const MIN_PULL = 15;       // shorter pulls just cancel
 const MAX_REACH = 0.84;    // shot distance at full pull, fraction of screen height
 const OUT_TIME = 0.16;     // seconds to shoot out
@@ -319,9 +319,18 @@ function turned(x, y, angle, fn) {
   ctx.restore();
 }
 
-// The end piece keeps its shape; only the shaft behind it gets longer
-function drawTongue(length) {
-  turned(MOUTH.x, MOUTH.y, facing + Math.PI / 2, () => {
+// Point between the eyes, which swings to the side as the head turns
+const BETWEEN_EYES = 114;                          // distance above the neck
+function mouthAt() {
+  const a = headAngle * HEAD_TURN;
+  return { x: NECK.x + Math.sin(a) * BETWEEN_EYES, y: NECK.y - Math.cos(a) * BETWEEN_EYES };
+}
+
+// Straight from between the eyes to the tongue's end at (x, y).
+// The end piece keeps its shape; only the shaft behind it gets longer.
+function drawTongue(x, y) {
+  const m = mouthAt(), dx = x - m.x, dy = y - m.y, length = Math.hypot(dx, dy);
+  turned(m.x, m.y, Math.atan2(dx, -dy), () => {
     if (length > TIP_JOIN) {
       const a = ART['tongue-shaft'], h = length - TIP_JOIN + 2;
       ctx.drawImage(a.img, -a.x, -h, a.w, h);
@@ -463,7 +472,7 @@ function draw() {
   // How far the tip is in front of the frog (tongue) or behind it (pulled back), on screen
   const d = tip.x * Math.cos(facing) + tip.y * Math.sin(facing);
   inView(frogView, () => onLid(() => sprite('can-lid', 175, 2524)));
-  if (d > 0) inView(frogView, () => drawTongue(d / frogView.scale));
+  if (d > 0) inView(frogView, () => drawTongue(MOUTH.x + tip.x / frogView.scale, MOUTH.y + tip.y / frogView.scale));
 
   // A caught fly rides on the tongue and goes behind the frog with it
   inView(view, () => { for (const g of targets) if (g.stuck) {
