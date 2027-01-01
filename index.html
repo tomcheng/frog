@@ -20,14 +20,15 @@
   #flies { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: calc(max(0px, (100vw - 62vh) / 2) + 10px); height: 38px; }
   #flies svg { width: auto; }
   #flies::after { content: ''; position: absolute; inset: -10px; }   /* easier to tap than it looks */
-  /* The sign is art/shop.svg, 720 x 670; the buttons are placed on it in the same units */
-  #shop { width: min(380px, 100vw - 20px); aspect-ratio: 720 / 670; padding: 0; border: 0; overflow: visible;
+  /* The sign is art/shop.svg, 720 x 850; the buttons are placed on it in the same units */
+  #shop { width: min(380px, 100vw - 20px); aspect-ratio: 720 / 850; padding: 0; border: 0; overflow: visible;
           background: url(art/shop.svg) center / 100% 100%; }
   #shop::backdrop { background: rgb(24 23 26 / 0.6); }
   #shop button { position: absolute; }
-  #close { left: 84%; top: 7.9%; width: 13%; height: 14%; }
-  #buy-magnet, #buy-laser { left: 67%; top: 40%; width: 27%; height: 17.2%; }
-  #buy-laser { top: 67%; }
+  #close { left: 84%; top: 6.2%; width: 13%; height: 11%; }
+  #buy-magnet, #buy-laser, #buy-fly { left: 67%; top: 31.5%; width: 27%; height: 13.5%; }
+  #buy-laser { top: 52.8%; }
+  #buy-fly { top: 74%; }
 </style>
 </head>
 <body>
@@ -52,6 +53,7 @@
   </button>
   <button id="buy-magnet"></button>
   <button id="buy-laser"></button>
+  <button id="buy-fly"></button>
 </dialog>
 <script>
 // ---- Feel: tweak these ----
@@ -62,6 +64,7 @@ const WORD_TIME = 0.6;     // seconds a word stays up
 const TICK_TIME = 0.2;     // seconds the impact lines show on a catch
 const NEAR_MISS_R = 65;    // a miss this close to a fly counts as a near miss, px
 const PRICES = { magnet: 50, laser: 50 };   // flies
+const FLY_PRICES = [25, 50, 100, 200];      // each extra fly on screen; the last one is the most you can have
 const LASER_R = 30;        // size of the laser sight, px. A fly inside it when you let go is caught.
 const MAGNET_TIME = 0.08;  // seconds the magnet takes to pull in a near miss, at normal speed
 const SLOW = 0.5;          // game speed while it does, 1 = no slow motion
@@ -88,7 +91,6 @@ const BUZZ_RATTLE = 18;    // first knock of the lid; the rest get shorter as it
 const TARGET_R = 6;        // fly size for catching, px
 const FLY_SIZE = 0.58;     // drawn size, 1 = the art's own size
 const STUCK_R = 5;         // how far from the tongue's end a caught fly can sit, px
-const TARGET_COUNT = 1;
 const FLY_SPEED = 130;     // average fly speed, px per second
 const DODGE = 100;         // how far a fly shoots away on a near miss, px
 const DODGE_SPEED = 520;   // px per second
@@ -212,7 +214,7 @@ function flyIn() {
   else g.y = -out / H;
   return g;
 }
-let targets = Array.from({ length: TARGET_COUNT }, newTarget);
+let targets = [newTarget()];                       // one to start with, more from the shop
 
 canvas.addEventListener('pointerdown', e => {
   if (state !== 'idle') return;
@@ -367,30 +369,45 @@ function save(key, value) {
 
 // ---- Shop: opens from the fly count. Upgrades are kept for good. ----
 const shop = document.getElementById('shop');
+if (fresh) shop.style.backgroundImage = `url(art/shop.svg${fresh})`;
 const owned = { magnet: false, laser: false };
+let extraFlies = 0;        // bought so far
 let active = null;         // the upgrade in use, and shown on the frog's back: 'magnet', 'laser' or null
 const OWNED = `<g transform="translate(18 34) rotate(-8 80 20)"><path d="M-12 -14L170 -18L174 56L-8 60Z" fill="none" stroke="#a23348" stroke-width="7"/><g fill="none" stroke="#a23348" stroke-width="20" stroke-linejoin="round" stroke-linecap="square" transform="translate(0 0) scale(0.4) skewX(-9)"><path d="M27 0C-4 0 -4 100 27 100C58 100 58 0 27 0Z" transform="translate(0 0.0) rotate(0.0 27 50)"/><path d="M0 0L14 100L32 34L50 100L64 0" transform="translate(82 0.0) rotate(0.0 27 50)"/><path d="M4 100V0L50 100V0" transform="translate(174 0.0) rotate(0.0 27 50)"/><path d="M44 0H4V100H46M4 50H38" transform="translate(256 0.0) rotate(0.0 27 50)"/><path d="M4 0V100H18C60 96 60 4 18 0H4" transform="translate(330 0.0) rotate(0.0 27 50)"/></g></g>`;
 function setActive(item) {
   active = item;
   save('frog-active', item || 'none');
 }
+// What the next one costs, or undefined if there's nothing left to buy
+const priceOf = item => item === 'fly' ? FLY_PRICES[extraFlies] : owned[item] ? undefined : PRICES[item];
+const SHOP_ITEMS = [...Object.keys(PRICES), 'fly'];
 function showShop() {
-  for (const item in PRICES) {
-    const button = document.getElementById('buy-' + item), price = PRICES[item], short = flies < price;
-    const num = number(price, 50), x = (194 - num.width - 60) / 2;
-    button.disabled = owned[item] || short;
-    button.setAttribute('aria-label', owned[item] ? `${item}, owned` : `Buy the ${item} for ${price} flies`);
-    button.innerHTML = `<svg viewBox="0 0 194 115" aria-hidden="true" stroke-linejoin="round">${owned[item] ? OWNED
-      : `${short ? plate(194, 115, '#8f8a7c', '#736e62', '#a8a393') : plate(194, 115, '#8ca24c', '#6c8238', '#c3d089')
-        }<g opacity="${short ? 0.55 : 1}"><use href="#fly" x="${x}" y="24" width="56" height="60"/><g transform="translate(${x + 64} 29)">${num.art}</g></g>`}</svg>`;
+  for (const item of SHOP_ITEMS) {
+    const button = document.getElementById('buy-' + item), price = priceOf(item), sold = price === undefined, short = flies < price;
+    button.disabled = sold || short;
+    button.setAttribute('aria-label', sold ? (item === 'fly' ? 'All extra flies owned' : `${item}, owned`)
+      : `Buy ${item === 'fly' ? 'an extra fly' : 'the ' + item} for ${price} flies`);
+    let art = OWNED;
+    if (!sold) {
+      const num = number(price, price < 100 ? 50 : 44), x = (194 - num.width - 60) / 2;
+      art = `${short ? plate(194, 115, '#8f8a7c', '#736e62', '#a8a393') : plate(194, 115, '#8ca24c', '#6c8238', '#c3d089')
+        }<g opacity="${short ? 0.55 : 1}"><use href="#fly" x="${x}" y="24" width="56" height="60"/><g transform="translate(${x + 64} ${price < 100 ? 29 : 32})">${num.art}</g></g>`;
+    }
+    button.innerHTML = `<svg viewBox="0 0 194 115" aria-hidden="true" stroke-linejoin="round">${art}</svg>`;
   }
 }
-for (const item in PRICES) document.getElementById('buy-' + item).addEventListener('click', () => {
-  if (owned[item] || flies < PRICES[item]) return;
-  owned[item] = true;
-  save('frog-' + item, 1);
-  setActive(item);                                 // put to use right away
-  setFlies(flies - PRICES[item]);
+for (const item of SHOP_ITEMS) document.getElementById('buy-' + item).addEventListener('click', () => {
+  const price = priceOf(item);
+  if (price === undefined || flies < price) return;
+  if (item === 'fly') {
+    save('frog-extra-flies', ++extraFlies);
+    targets.push(flyIn());
+  } else {
+    owned[item] = true;
+    save('frog-' + item, 1);
+    setActive(item);                               // put to use right away
+  }
+  setFlies(flies - price);
 });
 document.getElementById('flies').addEventListener('click', () => shop.showModal());
 document.getElementById('close').addEventListener('click', () => shop.close());
@@ -399,8 +416,10 @@ try {
   for (const item in owned) owned[item] = localStorage.getItem('frog-' + item) === '1';
   active = localStorage.getItem('frog-active');
   flies = Math.max(0, parseInt(localStorage.getItem('frog-flies'), 10) || 0);
+  extraFlies = clamp(parseInt(localStorage.getItem('frog-extra-flies'), 10) || 0, 0, FLY_PRICES.length);
 } catch {}
 if (!owned[active]) active = active !== 'none' && Object.keys(owned).find(item => owned[item]) || null;
+while (targets.length < 1 + extraFlies) targets.push(newTarget());
 setFlies(flies);
 
 // A random catch word, but never the same one twice in a row
@@ -963,6 +982,8 @@ const testFlies = new URLSearchParams(location.search).get('flies');
 if (local && testFlies !== null) {
   for (const item in owned) { owned[item] = false; save('frog-' + item, 0); }
   setActive(null);
+  save('frog-extra-flies', extraFlies = 0);
+  targets.length = 1;
   setFlies(+testFlies || 0);
 }
 let version = null;
