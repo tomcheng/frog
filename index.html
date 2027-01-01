@@ -20,13 +20,14 @@
   #flies { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: calc(max(0px, (100vw - 62vh) / 2) + 10px); height: 38px; }
   #flies svg { width: auto; }
   #flies::after { content: ''; position: absolute; inset: -10px; }   /* easier to tap than it looks */
-  /* The sign is art/shop.svg, 720 x 480; the buttons are placed on it in the same units */
-  #shop { width: min(380px, 100vw - 20px); aspect-ratio: 720 / 480; padding: 0; border: 0; overflow: visible;
+  /* The sign is art/shop.svg, 720 x 670; the buttons are placed on it in the same units */
+  #shop { width: min(380px, 100vw - 20px); aspect-ratio: 720 / 670; padding: 0; border: 0; overflow: visible;
           background: url(art/shop.svg) center / 100% 100%; }
   #shop::backdrop { background: rgb(24 23 26 / 0.6); }
   #shop button { position: absolute; }
-  #close { left: 84%; top: 11%; width: 13%; height: 19.5%; }
-  #buy-magnet { left: 67%; top: 56%; width: 27%; height: 24%; }
+  #close { left: 84%; top: 7.9%; width: 13%; height: 14%; }
+  #buy-magnet, #buy-laser { left: 67%; top: 40%; width: 27%; height: 17.2%; }
+  #buy-laser { top: 67%; }
 </style>
 </head>
 <body>
@@ -50,6 +51,7 @@
     </svg>
   </button>
   <button id="buy-magnet"></button>
+  <button id="buy-laser"></button>
 </dialog>
 <script>
 // ---- Feel: tweak these ----
@@ -59,7 +61,8 @@ const CATCH_WORDS = ['slurp', 'snap', 'thwip', 'thwap'];
 const WORD_TIME = 0.6;     // seconds a word stays up
 const TICK_TIME = 0.2;     // seconds the impact lines show on a catch
 const NEAR_MISS_R = 65;    // a miss this close to a fly counts as a near miss, px
-const MAGNET_PRICE = 50;   // flies
+const PRICES = { magnet: 50, laser: 50 };   // flies
+const LASER_R = 30;        // size of the laser sight, px. A fly inside it when you let go is caught.
 const MAGNET_TIME = 0.08;  // seconds the magnet takes to pull in a near miss, at normal speed
 const SLOW = 0.5;          // game speed while it does, 1 = no slow motion
 const SLOW_EASE = 18;      // how quickly the slow motion comes and goes
@@ -98,6 +101,7 @@ const scene = document.createElement('canvas');    // alley and can, painted onc
 // ---- Art: sizes and anchors in art pixels, from the pack's manifest ----
 const ART_W = 1280, ART_H = 2856;
 const MOUTH = { x: 640, y: 2150 };                 // where the tongue starts
+const BACK_Y = 2400;                               // middle of the frog's back, for the upgrade's icon
 const NECK = { x: 640, y: 2243.2 };                // the head turns about this
 const TIP_JOIN = 240;                              // tongue end piece covers this much of the tongue
 const INK = '#18171a';
@@ -115,6 +119,8 @@ const ART = {                                      // w, h, then the anchor insi
   'snap':           { w: 740, h: 312, x: 344, y: 161, svg: true },
   'thwip':          { w: 698, h: 271, x: 383, y: 131, svg: true },
   'thwap':          { w: 800, h: 271, x: 370, y: 131, svg: true },
+  'item-magnet':     { w: 190, h: 190, x: 95, y: 95, svg: true },
+  'item-laser':      { w: 190, h: 190, x: 95, y: 95, svg: true },
   'catch-ticks':     { w: 206, h: 82, x: 103, y: 149 },
 };
 const loadImage = src => new Promise((done, fail) => {
@@ -178,6 +184,8 @@ let tip = { x: 0, y: 0 };  // tip position relative to home
 let facing = -Math.PI / 2; // direction the frog faces (up)
 let from, to, t = 0;       // current shot
 let pointer = null, grab;
+let dragged = 0;           // furthest the finger has moved during this press, px
+let locked = null;         // fly that was in the laser sight when the tongue was let go
 let effect = null;         // word on screen, if any: { kind, word, fly, t, ... }
 let rattle = null;         // lid clattering after a shot, if it is: { t, power, side }
 let nearest = null;        // closest a fly has been to the tongue's end this shot
@@ -209,12 +217,14 @@ canvas.addEventListener('pointerdown', e => {
   pointer = e.pointerId;
   canvas.setPointerCapture(pointer);
   grab = { x: e.clientX, y: e.clientY };
+  dragged = 0;
   tip = { x: 0, y: 0 };
   state = 'pull';
 });
 canvas.addEventListener('pointermove', e => {
   if (state !== 'pull' || e.pointerId !== pointer) return;
   const dx = e.clientX - grab.x, dy = e.clientY - grab.y;
+  dragged = Math.max(dragged, Math.hypot(dx, dy));
   // Aim is opposite the pull, limited to MAX_TURN either side of straight up.
   // Pulling past the limit gradually loses power instead of turning the frog around.
   const off = Math.atan2(-dx, dy);                  // aim angle away from straight up
@@ -223,16 +233,35 @@ canvas.addEventListener('pointermove', e => {
   if (pull > 4) facing = turn - Math.PI / 2;
   tip = { x: -Math.sin(turn) * pull, y: Math.cos(turn) * pull };
 });
+// Where a pull to here would send the end of the tongue
+function aim() {
+  const power = MAX_REACH * H / MAX_PULL;
+  return { x: -tip.x * power, y: -tip.y * power };
+}
+// Tapping the frog's back swaps between the upgrades, if both are owned
+function tapBack() {
+  const x = grab.x - canvas.offsetLeft - home.x, y = grab.y - home.y - (BACK_Y - MOUTH.y) * frogView.scale;
+  if (!owned.magnet || !owned.laser || Math.hypot(x, y) > 45) return;
+  setActive(active === 'magnet' ? 'laser' : 'magnet');
+  buzz(BUZZ_SHOOT);
+}
 function release(e, fire) {
   if (state !== 'pull' || e.pointerId !== pointer) return;
   pointer = null;
   t = 0;
+  if (fire && dragged < 8) {
+    tapBack();
+    state = 'idle';
+    tip = { x: 0, y: 0 };
+    return;
+  }
   if (fire && Math.hypot(tip.x, tip.y) >= MIN_PULL) {
     from = tip;
-    const power = MAX_REACH * H / MAX_PULL;
-    to = { x: -tip.x * power, y: -tip.y * power };
+    to = aim();
     state = 'out';
     nearest = null;
+    locked = active === 'laser' && targets.find(g =>
+      Math.hypot(g.x * W - home.x - to.x, g.y * H - home.y - to.y) <= LASER_R + TARGET_R) || null;
     buzz(BUZZ_SHOOT);
   } else {
     to = tip;
@@ -331,30 +360,41 @@ function save(key, value) {
 }
 
 // ---- Shop: opens from the fly count. Upgrades are kept for good. ----
-const shop = document.getElementById('shop'), buyMagnet = document.getElementById('buy-magnet');
-let magnet = false;
+const shop = document.getElementById('shop');
+const owned = { magnet: false, laser: false };
+let active = null;         // the upgrade in use, and shown on the frog's back: 'magnet', 'laser' or null
 const OWNED = `<g transform="translate(18 34) rotate(-8 80 20)"><path d="M-12 -14L170 -18L174 56L-8 60Z" fill="none" stroke="#a23348" stroke-width="7"/><g fill="none" stroke="#a23348" stroke-width="20" stroke-linejoin="round" stroke-linecap="square" transform="translate(0 0) scale(0.4) skewX(-9)"><path d="M27 0C-4 0 -4 100 27 100C58 100 58 0 27 0Z" transform="translate(0 0.0) rotate(0.0 27 50)"/><path d="M0 0L14 100L32 34L50 100L64 0" transform="translate(82 0.0) rotate(0.0 27 50)"/><path d="M4 100V0L50 100V0" transform="translate(174 0.0) rotate(0.0 27 50)"/><path d="M44 0H4V100H46M4 50H38" transform="translate(256 0.0) rotate(0.0 27 50)"/><path d="M4 0V100H18C60 96 60 4 18 0H4" transform="translate(330 0.0) rotate(0.0 27 50)"/></g></g>`;
-function showShop() {
-  const short = flies < MAGNET_PRICE, num = number(MAGNET_PRICE, 50), x = (194 - num.width - 60) / 2;
-  buyMagnet.disabled = magnet || short;
-  buyMagnet.setAttribute('aria-label', magnet ? 'Magnet, owned' : `Buy the magnet for ${MAGNET_PRICE} flies`);
-  buyMagnet.innerHTML = `<svg viewBox="0 0 194 115" aria-hidden="true" stroke-linejoin="round">${magnet ? OWNED
-    : `${short ? plate(194, 115, '#8f8a7c', '#736e62', '#a8a393') : plate(194, 115, '#8ca24c', '#6c8238', '#c3d089')
-      }<g opacity="${short ? 0.55 : 1}"><use href="#fly" x="${x}" y="24" width="56" height="60"/><g transform="translate(${x + 64} 29)">${num.art}</g></g>`}</svg>`;
+function setActive(item) {
+  active = item;
+  save('frog-active', item);
 }
-buyMagnet.addEventListener('click', () => {
-  if (magnet || flies < MAGNET_PRICE) return;
-  magnet = true;
-  save('frog-magnet', 1);
-  setFlies(flies - MAGNET_PRICE);
+function showShop() {
+  for (const item in PRICES) {
+    const button = document.getElementById('buy-' + item), price = PRICES[item], short = flies < price;
+    const num = number(price, 50), x = (194 - num.width - 60) / 2;
+    button.disabled = owned[item] || short;
+    button.setAttribute('aria-label', owned[item] ? `${item}, owned` : `Buy the ${item} for ${price} flies`);
+    button.innerHTML = `<svg viewBox="0 0 194 115" aria-hidden="true" stroke-linejoin="round">${owned[item] ? OWNED
+      : `${short ? plate(194, 115, '#8f8a7c', '#736e62', '#a8a393') : plate(194, 115, '#8ca24c', '#6c8238', '#c3d089')
+        }<g opacity="${short ? 0.55 : 1}"><use href="#fly" x="${x}" y="24" width="56" height="60"/><g transform="translate(${x + 64} 29)">${num.art}</g></g>`}</svg>`;
+  }
+}
+for (const item in PRICES) document.getElementById('buy-' + item).addEventListener('click', () => {
+  if (owned[item] || flies < PRICES[item]) return;
+  owned[item] = true;
+  save('frog-' + item, 1);
+  setActive(item);                                 // put to use right away
+  setFlies(flies - PRICES[item]);
 });
 document.getElementById('flies').addEventListener('click', () => shop.showModal());
 document.getElementById('close').addEventListener('click', () => shop.close());
 shop.addEventListener('click', e => { if (e.target === shop) shop.close(); });   // tapped outside the panel
 try {
-  magnet = localStorage.getItem('frog-magnet') === '1';
+  for (const item in owned) owned[item] = localStorage.getItem('frog-' + item) === '1';
+  active = localStorage.getItem('frog-active');
   flies = Math.max(0, parseInt(localStorage.getItem('frog-flies'), 10) || 0);
 } catch {}
+if (!owned[active]) active = Object.keys(owned).find(item => owned[item]) || null;
 setFlies(flies);
 
 // A random catch word, but never the same one twice in a row
@@ -408,6 +448,11 @@ function update(dt) {
   if (state === 'idle' || state === 'pull') return;
   const prev = tip;
   if (state === 'out') {
+    // A fly caught in the laser sight can't wander out of reach: the tongue follows it
+    if (locked) {
+      to = { x: locked.x * W - home.x, y: locked.y * H - home.y };
+      facing = Math.atan2(to.y, to.x);
+    }
     t = Math.min(1, t + dt / OUT_TIME);
     const k = 1 - (1 - t) ** 3;
     tip = { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
@@ -432,7 +477,7 @@ function update(dt) {
       state = 'back'; t = 0;
       if (nearest && nearest.gap < NEAR_MISS_R && !targets.some(g => g.stuck)) {
         const g = nearest.fly;
-        if (magnet) {
+        if (active === 'magnet') {
           g.stuck = { x: g.x * W - home.x - tip.x, y: g.y * H - home.y - tip.y };
           g.magnet = { ...g.stuck, t: 0 };
         } else {
@@ -641,6 +686,13 @@ function drawArrow(end) {
 
 function drawFrog(pull) {
   sprite('frog-body', 270, 2067);
+  if (active) {
+    ctx.save();
+    ctx.translate(MOUTH.x, BACK_Y);
+    ctx.scale(0.78, 0.78);
+    sprite('item-' + active, 0, 0);
+    ctx.restore();
+  }
   const jolt = rattle ? 20 * rattle.power * Math.exp(-rattle.t / 0.07) : 0;
   const back = 12 * pull + jolt;                   // head draws back with the pull, and jolts as the tongue lands
   const x = NECK.x - Math.sin(headAngle) * back, y = NECK.y + Math.cos(headAngle) * back;
@@ -695,6 +747,21 @@ function drawFly(x, y, g) {
 const flyAt = g => g.stuck
   ? toArt(home.x + tip.x + g.stuck.x, home.y + tip.y + g.stuck.y)
   : toArt(g.x * W, g.y * H);
+
+// The laser sight: a red target where the tongue will end up
+function drawSight() {
+  const at = aim(), r = LASER_R;
+  const mark = new Path2D();
+  for (const k of [1, 0.48]) { mark.moveTo(r * k, 0); mark.arc(0, 0, r * k, 0, Math.PI * 2); }
+  for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { mark.moveTo(x * r * 0.2, y * r * 0.2); mark.lineTo(x * r * 1.35, y * r * 1.35); }
+  ctx.save();
+  ctx.translate(home.x + at.x, home.y + at.y);
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 6; ctx.strokeStyle = 'rgb(255 40 50 / 0.25)'; ctx.stroke(mark);    // glow
+  ctx.lineWidth = 2; ctx.strokeStyle = '#e0202f'; ctx.stroke(mark);
+  ctx.fillStyle = '#e0202f'; ctx.beginPath(); ctx.arc(0, 0, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
 
 // A small ink lightning mark while the magnet pulls a fly in: between it and the tongue,
 // moving out beside them as the gap closes
@@ -757,6 +824,7 @@ function draw() {
   };
 
   if (steam) inView(view, steam);                  // behind the frog, tongue and flies
+  if (active === 'laser' && state === 'pull' && Math.hypot(tip.x, tip.y) >= MIN_PULL) drawSight();
 
   // How far the tip is in front of the frog (tongue) or behind it (pulled back), on screen
   const d = tip.x * Math.cos(facing) + tip.y * Math.sin(facing);
@@ -793,7 +861,7 @@ let last = performance.now();
 // Slow motion as the magnet grabs a fly: from just before a near miss until the fly is on the tongue
 let pace = 1;
 function magnetMoment() {
-  if (!magnet) return false;
+  if (active !== 'magnet') return false;
   if (targets.some(g => g.magnet)) return true;
   if (state !== 'out' || Math.hypot(to.x - tip.x, to.y - tip.y) > CATCH_ZONE || targets.some(g => g.stuck)) return false;
   const gaps = targets.map(g => distToSegment({ x: g.x * W - home.x, y: g.y * H - home.y }, tip, to));
@@ -834,7 +902,11 @@ if (!local && 'serviceWorker' in navigator) addEventListener('load', async () =>
 // Dev only: reload when this file changes on the server. Skipped on the real site (local is set above).
 // Opening the page with ?flies=100 starts over with that many flies and no upgrades, for testing the shop
 const testFlies = new URLSearchParams(location.search).get('flies');
-if (local && testFlies !== null) { magnet = false; save('frog-magnet', 0); setFlies(+testFlies || 0); }
+if (local && testFlies !== null) {
+  for (const item in owned) { owned[item] = false; save('frog-' + item, 0); }
+  setActive(null);
+  setFlies(+testFlies || 0);
+}
 let version = null;
 if (local) setInterval(async () => {
   try {
