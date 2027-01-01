@@ -20,18 +20,18 @@
   #flies { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: calc(max(0px, (100vw - 62vh) / 2) + 10px); height: 38px; }
   #flies svg { width: auto; }
   #flies::after { content: ''; position: absolute; inset: -10px; }   /* easier to tap than it looks */
-  /* The sign is art/shop.svg, 720 x 850; the buttons are placed on it in the same units */
-  #shop { width: min(380px, 100vw - 20px); aspect-ratio: 720 / 850; padding: 0; border: 0; overflow: visible;
+  /* The sign is art/shop.svg, 720 x 1030; the buttons are placed on it in the same units */
+  #shop { width: min(380px, 100vw - 20px); aspect-ratio: 720 / 1030; padding: 0; border: 0; overflow: visible;
           background: url(art/shop.svg) center / 100% 100%; }
   #shop::backdrop { background: rgb(24 23 26 / 0.6); }
   #shop button { position: absolute; }
-  #shop .note { position: absolute; left: 28.6%; top: calc((var(--y) + 9) / 8.5 * 1%); width: 37.5%; pointer-events: none; }
-  #close { left: 84%; top: 6.2%; width: 13%; height: 11%; }
+  #shop .note { position: absolute; left: 28.6%; top: calc((var(--y) + 9) / 10.3 * 1%); width: 37.5%; pointer-events: none; }
+  #close { left: 84%; top: 5.1%; width: 13%; height: 9.1%; }
   /* --y is the middle of the row. With one to buy and one to sell, the two buttons share it. */
-  #shop .buy, #shop .sell { left: 67%; width: 27%; top: calc((var(--y) - 57) / 8.5 * 1%); height: 13.5%; }
-  #shop .buy.half { top: calc((var(--y) - 80) / 8.5 * 1%); height: 8.9%; }
-  #shop .sell { top: calc((var(--y) - 38) / 8.5 * 1%); height: 8.9%; }
-  #shop .buy.half + .sell { top: calc((var(--y) + 4) / 8.5 * 1%); }
+  #shop .buy, #shop .sell { left: 67%; width: 27%; top: calc((var(--y) - 57) / 10.3 * 1%); height: 11.2%; }
+  #shop .buy.half { top: calc((var(--y) - 80) / 10.3 * 1%); height: 7.4%; }
+  #shop .sell { top: calc((var(--y) - 38) / 10.3 * 1%); height: 7.4%; }
+  #shop .buy.half + .sell { top: calc((var(--y) + 4) / 10.3 * 1%); }
 </style>
 </head>
 <body>
@@ -57,6 +57,7 @@
   <button id="buy-fly" class="buy" style="--y: 300"></button><button id="sell-fly" class="sell" style="--y: 300"></button>
   <button id="buy-laser" class="buy" style="--y: 481"></button><button id="sell-laser" class="sell" style="--y: 481"></button>
   <button id="buy-magnet" class="buy" style="--y: 661"></button><button id="sell-magnet" class="sell" style="--y: 661"></button>
+  <button id="buy-sauce" class="buy" style="--y: 842"></button><button id="sell-sauce" class="sell" style="--y: 842"></button>
 </dialog>
 <script>
 // ---- Feel: tweak these ----
@@ -70,10 +71,12 @@ const PRICES = {            // in flies. An item with several prices can be boug
   fly: [25, 50, 100, 200, 400],        // see FLY_COUNTS
   laser: [50],
   magnet: [100, 200],      // the second is the upgrade that grabs every fly nearby
+  sauce: [150],
 };
 const FLY_COUNTS = [1, 2, 3, 5, 7, 10];   // flies on screen to start with, then after each upgrade
 const SELL_BACK = 0.9;     // how much of an item's price you get back for selling it
 const LASER_R = 30;        // size of the laser sight, px. A fly inside it when you let go is caught.
+const STICKY_R = 9;        // how close a fly must get to the side of a sticky tongue
 const MAGNET_TIME = 0.08;  // seconds the magnet takes to pull in a near miss, at normal speed
 const SLOW = 0.5;          // game speed while it does, 1 = no slow motion
 const SLOW_EASE = 18;      // how quickly the slow motion comes and goes
@@ -131,6 +134,7 @@ const ART = {                                      // w, h, then the anchor insi
   'thwip':          { w: 698, h: 271, x: 383, y: 131, svg: true },
   'thwap':          { w: 800, h: 271, x: 370, y: 131, svg: true },
   'item-magnet':     { w: 220, h: 220, x: 110, y: 110, svg: true },
+  'item-sauce':      { w: 220, h: 220, x: 110, y: 110, svg: true },
   'item-laser':      { w: 220, h: 220, x: 110, y: 110, svg: true },
   'catch-ticks':     { w: 206, h: 82, x: 103, y: 149 },
 };
@@ -378,10 +382,10 @@ function save(key, value) {
 // ---- Shop: opens from the fly count. Upgrades are kept until sold. ----
 const shop = document.getElementById('shop');
 if (fresh) shop.style.backgroundImage = `url(art/shop.svg${fresh})`;
-const level = { fly: 0, laser: 0, magnet: 0 };   // how many times each has been bought
-const WEARABLE = ['magnet', 'laser'];            // used one at a time
+const level = Object.fromEntries(Object.keys(PRICES).map(item => [item, 0]));   // how many times each has been bought
+const WEARABLE = ['magnet', 'laser', 'sauce'];   // used one at a time
 const saveKey = item => item === 'fly' ? 'frog-extra-flies' : 'frog-' + item;
-let active = null;         // the upgrade in use, and shown on the frog's back: 'magnet', 'laser' or null
+let active = null;         // the upgrade in use, and shown on the frog's back: 'magnet', 'laser', 'sauce' or null
 function setActive(item) {
   active = item;
   save('frog-active', item || 'none');
@@ -519,6 +523,29 @@ function pullIn(g, dt) {
   caughtFly(g, (home.x + tip.x) / W, (home.y + tip.y) / H);
 }
 
+// Sticky sauce: flies that touch the tongue anywhere stick there. They hold still while it shoots past,
+// then ride back at the same fraction of its length, so they all reach the mouth together.
+function stickAlong() {
+  const m = mouthAt(), root = { x: (m.x - MOUTH.x) * frogView.scale, y: (m.y - MOUTH.y) * frogView.scale };
+  const dx = tip.x - root.x, dy = tip.y - root.y, len2 = dx * dx + dy * dy || 1;
+  for (const g of targets) {
+    if (!g.stuck) {
+      const p = { x: g.x * W - home.x, y: g.y * H - home.y };
+      if (distToSegment(p, root, tip) > STICKY_R + TARGET_R) continue;
+      caughtFly(g, g.x, g.y);
+      g.glue = p;
+    }
+    if (!g.glue) continue;                         // on the end already
+    if (state === 'back' && g.glue.along === undefined) {
+      const x = g.glue.x - root.x, y = g.glue.y - root.y;
+      g.glue = { along: clamp((x * dx + y * dy) / len2, 0, 1), aside: (y * dx - x * dy) / Math.sqrt(len2) };
+    }
+    const { along, aside } = g.glue, k = aside / Math.sqrt(len2);
+    const p = along === undefined ? g.glue : { x: root.x + dx * along - dy * k, y: root.y + dy * along + dx * k };
+    g.stuck = { x: p.x - tip.x, y: p.y - tip.y };
+  }
+}
+
 function update(dt) {
   if (effect && (effect.t += dt) > WORD_TIME) effect = null;
   if (rattle && (rattle.t += dt) > RATTLE_TIME) rattle = null;
@@ -550,6 +577,7 @@ function update(dt) {
         g.stuck = { x: (p.x - tip.x) * k, y: (p.y - tip.y) * k };
       }
     }
+    if (active === 'sauce') stickAlong();
     if (t === 1) {
       state = 'back'; t = 0;
       const hit = targets.some(g => g.stuck), missed = !hit && nearest && nearest.gap < NEAR_MISS_R ? nearest.fly : null;
@@ -571,6 +599,7 @@ function update(dt) {
     const k = 1 - t ** 3;
     tip = { x: to.x * k, y: to.y * k };
     for (const g of targets) if (g.magnet) pullIn(g, t === 1 ? MAGNET_TIME : dt);
+    if (active === 'sauce') stickAlong();
     if (t === 1) {
       state = 'idle';
       tip = { x: 0, y: 0 };
@@ -728,7 +757,27 @@ function drawTongue(x, y) {
       ctx.drawImage(a.img, -a.x, -h, a.w, h);
     }
     sprite('tongue-tip', 0, -length);
+    if (active === 'sauce') drawSauce(length);
   });
+}
+// Paste running down the tongue, with drips that hang off either side
+const DRIP = new Path2D('M-15 -44C-4 -50 12 -44 13 -24C14 -6 24 4 22 20C20 34 2 34 1 20C0 8 -6 4 -13 2Z');
+const DRIPS = [[150, 1, 1], [290, -1, 1.7], [130, 1, 0.8], [370, 1, 1.5], [210, -1, 1]];   // distance from the one before, side, length
+function drawSauce(length) {
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#f3ebd0'; ctx.lineWidth = 17;
+  ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-6, Math.min(0, 190 - length)); ctx.stroke();
+  for (let i = 0, d = 90; ; i++) {
+    const [gap, side, long] = DRIPS[i % DRIPS.length];
+    if ((d += gap) > length) break;
+    ctx.save();
+    ctx.translate(side > 0 ? 20 : -6, d - length);
+    const drip = new Path2D();
+    drip.addPath(DRIP, new DOMMatrix([side * 1.1, 0, 0, 1.1 * long, 0, 0]));   // stretched, with an even outline
+    ctx.lineWidth = 11; ctx.strokeStyle = INK; ctx.stroke(drip);
+    ctx.fillStyle = '#f3ebd0'; ctx.fill(drip);
+    ctx.restore();
+  }
 }
 
 // Runs fn with the lid's tilt applied. The lid rocks from one edge to the other on the can's rim,
