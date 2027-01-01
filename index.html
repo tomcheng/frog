@@ -687,7 +687,7 @@ function drawArrow(end) {
 
 function drawFrog(pull) {
   sprite('frog-body', 270, 2067);
-  if (active) {
+  if (active && pull * MAX_PULL < 8) {              // hidden while pulled back, but not by a tap
     ctx.save();
     ctx.translate(MOUTH.x, BACK_Y);
     ctx.scale(0.78, 0.78);
