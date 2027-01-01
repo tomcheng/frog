@@ -333,10 +333,11 @@ const DIGITS = [
   ['M2 0H50L20 100', 50], ['M27 0C2 0 2 47 27 47C56 47 56 100 27 100C-2 100 -2 47 27 47C52 47 52 0 27 0Z', 54],
   ['M10 94C34 104 50 70 50 36C50 -12 4 -12 4 32C4 64 40 64 49 38', 52],
 ];
+const COMMA = ['M10 88L3 106', 12];
 function number(n, height) {
   let x = 0, art = '';
-  for (const c of String(n)) {
-    const [d, w] = DIGITS[c];
+  for (const c of n.toLocaleString('en-US')) {
+    const [d, w] = DIGITS[c] || COMMA;
     art += `<path d="${d}" transform="translate(${x})"/>`;
     x += w + 32;
   }
