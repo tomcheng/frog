@@ -799,18 +799,25 @@ const flyAt = g => g.stuck
   ? toArt(home.x + tip.x + g.stuck.x, home.y + tip.y + g.stuck.y)
   : toArt(g.x * W, g.y * H);
 
-// The laser sight: a red target where the tongue will end up
+// The laser sight: a red target of light where the tongue will end up
 function drawSight() {
   const at = aim(), r = LASER_R;
   const mark = new Path2D();
   for (const k of [1, 0.48]) { mark.moveTo(r * k, 0); mark.arc(0, 0, r * k, 0, Math.PI * 2); }
-  for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { mark.moveTo(x * r * 0.2, y * r * 0.2); mark.lineTo(x * r * 1.35, y * r * 1.35); }
+  for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { mark.moveTo(x * r * 0.2, y * r * 0.2); mark.lineTo(x * r * 1.12, y * r * 1.12); }
   ctx.save();
   ctx.translate(home.x + at.x, home.y + at.y);
+  // Unsteady light: a fast shimmer, with a brief dip now and then
+  const dip = Math.sin(clock * 2.3) * Math.sin(clock * 3.7) > 0.8 ? 0.16 : 0;
+  ctx.globalAlpha = 0.9 + 0.06 * Math.sin(clock * 47) + 0.04 * Math.sin(clock * 71) - dip;
   ctx.lineCap = 'round';
-  ctx.lineWidth = 6; ctx.strokeStyle = 'rgb(255 40 50 / 0.25)'; ctx.stroke(mark);    // glow
-  ctx.lineWidth = 2; ctx.strokeStyle = '#e0202f'; ctx.stroke(mark);
-  ctx.fillStyle = '#e0202f'; ctx.beginPath(); ctx.arc(0, 0, 2, 0, Math.PI * 2); ctx.fill();
+  // A faint glow hugging each line, then the line itself
+  for (const [width, color] of [[5, 'rgb(255 20 35 / 0.14)'], [1.8, 'rgb(240 25 40 / 0.75)']]) {
+    ctx.lineWidth = width; ctx.strokeStyle = color; ctx.stroke(mark);
+  }
+  for (const [size, color] of [[4, 'rgb(255 20 35 / 0.2)'], [2, 'rgb(240 25 40 / 0.9)']]) {
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, 0, size, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.restore();
 }
 
