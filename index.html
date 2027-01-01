@@ -73,6 +73,7 @@ const MAX_TURN = 1.05;     // how far the frog can aim either side of straight u
 const MAX_PULL = 130;      // pull length for a full-power shot, px
 const STEM_LENGTH = 85;    // how far the arrow's stem comes out at full pull, px
 const HEAD_TURN = 0.75;    // how much of the aim angle the head turns
+const BACK_TURN = 0.32;    // how much of it the markings on the back turn
 const MIN_PULL = 15;       // shorter pulls just cancel
 const MAX_REACH = 0.84;    // shot distance at full pull, fraction of screen height
 const OUT_TIME = 0.16;     // seconds to shoot out
@@ -109,7 +110,8 @@ const ART = {                                      // w, h, then the anchor insi
   'background':      { w: 1280, h: 2856, x: 0, y: 0 },
   'can-body':        { w: 930, h: 639, x: 0, y: 0 },
   'can-lid':         { w: 930, h: 639, x: 0, y: 0 },
-  'frog-body':       { w: 740, h: 550, x: 0, y: 0 },
+  'frog-body':       { w: 740, h: 550, x: 0, y: 0, svg: true },
+  'frog-legs':       { w: 740, h: 550, x: 0, y: 0, svg: true },   // and the outline; the back's markings go under it
   'frog-eyes':       { w: 332, h: 231, x: 166, y: 194.2, svg: true },
   'tongue-tip':      { w: 136, h: 264, x: 64, y: 24 },
   'tongue-shaft':    { w: 136, h: 200, x: 64, y: 200 },
@@ -621,12 +623,10 @@ function createSteam() {
 // ---- Drawing: everything below is in art pixels ----
 const toArt = (x, y) => ({ x: (x - view.x) / view.scale, y: (y - view.y) / view.scale });
 let headAngle = 0;                                 // follows the aim quickly, 0 = straight up
-let pointing = 0;                                  // 0 to 1: how far the triangle turns from the head's angle to the full aim
 
 function turnHead(dt) {
   const ease = 1 - Math.exp(-dt / 0.045);
   headAngle += (facing + Math.PI / 2 - headAngle) * ease;
-  pointing += ((state === 'pull' ? 1 : 0) - pointing) * ease;
 }
 
 function turned(x, y, angle, fn) {
@@ -679,29 +679,80 @@ function onLid(fn) {
 // One shape, so a single outline runs around both.
 function drawArrow(end) {
   const base = 25.6, half = 22.3, stem = end > base;
-  const shape = new Path2D(`M0 -71.7L-53.8 ${base}${stem ? `H${-half}V${end}H${half}V${base}` : ''}H53.8Z`);
+  const shape = new Path2D(`M0 -80L-45 ${base}${stem ? `H${-half}V${end}H${half}V${base}` : ''}H45Z`);
   ctx.fillStyle = '#b8733a'; ctx.fill(shape);
   // Lit side, kept inside the outline
   const low = base - 9;
   ctx.fillStyle = '#d0a066';
-  ctx.fill(new Path2D(`M0 -51.2L-38.4 ${low}${stem ? `H${-half}V${end}H-4` : 'H-6.4'}L-6.4 ${low}Z`));
+  ctx.fill(new Path2D(`M0 -57L-31.5 ${low}${stem ? `H${-half}V${end}H-4` : 'H-6.4'}L-6.4 ${low}Z`));
   ctx.lineJoin = 'round'; ctx.lineWidth = 16.6; ctx.strokeStyle = INK; ctx.stroke(shape);
 }
 
+// The markings on the back, in the pack's own units: 1.28 art pixels each, from (640, 2000)
+const BODY = new Path2D('M0 62C60 62 100 100 124 170C131 192 138 206 150 211V430H-150V211C-138 206 -131 192 -124 170C-100 100 -60 62 0 62Z');
+const dot = (x, y, r) => { const k = r * 0.552; return `M${x - r} ${y}C${x - r} ${y - k} ${x - k} ${y - r} ${x} ${y - r}C${x + k} ${y - r} ${x + r} ${y - k} ${x + r} ${y}C${x + r} ${y + k} ${x + k} ${y + r} ${x} ${y + r}C${x - k} ${y + r} ${x - r} ${y + k} ${x - r} ${y}Z`; };
+const SPOTS = 'M-14 248C16 236 46 254 42 282C38 310 2 322 -24 308C-50 292 -44 258 -14 248Z'
+  + 'M-92 196C-72 186 -58 202 -66 226C-74 248 -98 256 -108 240C-116 224 -108 204 -92 196Z'
+  + 'M72 196C90 190 104 206 104 224C100 236 84 232 74 222C66 212 64 200 72 196Z'
+  + 'M-40 344C-24 338 -14 350 -20 362C-30 374 -50 370 -52 358C-52 350 -48 346 -40 344Z'
+  + dot(46, 346, 10) + dot(-66, 296, 8) + dot(60, 262, 6);
+const RIDGES = 'M-68 156C-97 212 -97 266 -72 330C-89 266 -89 212 -68 156ZM67 156C94 206 94 254 74 300C86 254 86 206 67 156Z';
+// Where a point on the back shows once the frog has turned. The back is round, so markings slide
+// around it: the ones on the side it turns to get narrower. The shoulders turn more than the rump.
+function onBack(x, y) {
+  const round = 124;                               // half the back's width
+  const turn = headAngle * BACK_TURN * clamp(1.25 - (y - 140) / 320, 0, 1.25);
+  const a = Math.asin(clamp(x / round, -1, 1)) + turn;
+  return { x: round * Math.sin(clamp(a, -Math.PI / 2, Math.PI / 2)), squash: Math.cos(a) };
+}
+const bend = path => new Path2D(path.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => `${onBack(+x, +y).x} ${y}`));
+function drawMarkings() {
+  ctx.save();
+  ctx.translate(640, 2000);
+  ctx.scale(1.28, 1.28);
+  ctx.clip(BODY);
+  ctx.fillStyle = '#3f5228'; ctx.fill(bend(SPOTS));
+  ctx.fillStyle = INK; ctx.fill(bend(RIDGES));
+  ctx.restore();
+}
+
+// Shine on the eyes. It stays at the top, toward the light, however the head turns.
+const SHINE = new Path2D('M-25.5 -25.5A36 36 0 0 1 16.9 -31.8A150 150 0 0 0 -25.5 -25.5ZM28.7 -21.6A3.8 3.8 0 1 1 21.1 -21.6A3.8 3.8 0 1 1 28.7 -21.6Z');
+function drawShine(x, y, angle) {
+  for (const side of [-1, 1]) {
+    const ex = side * 67 * 1.28, ey = -89 * 1.28;  // middle of the eye, from the neck
+    ctx.save();
+    ctx.translate(x + ex * Math.cos(angle) - ey * Math.sin(angle), y + ex * Math.sin(angle) + ey * Math.cos(angle));
+    ctx.scale(1.28, 1.28);
+    ctx.fillStyle = ctx.strokeStyle = '#e4e6cc';
+    ctx.lineWidth = 2.5; ctx.lineJoin = 'round';   // softens the points
+    ctx.fill(SHINE); ctx.stroke(SHINE);
+    ctx.restore();
+  }
+}
+
+const ARROW_PIVOT = 45;                            // distance above the neck the arrow turns about, between the eyes
 function drawFrog(pull) {
   sprite('frog-body', 270, 2067);
+  drawMarkings();
+  sprite('frog-legs', 270, 2067);
   if (active && pull * MAX_PULL < 8) {              // hidden while pulled back, but not by a tap
     ctx.save();
-    ctx.translate(MOUTH.x, BACK_Y);
-    ctx.scale(0.78, 0.78);
+    const at = onBack(0, (BACK_Y - 2000) / 1.28);
+    ctx.translate(MOUTH.x + at.x * 1.28, BACK_Y);
+    ctx.scale(0.78 * at.squash, 0.78);
     sprite('item-' + active, 0, 0);
     ctx.restore();
   }
   const jolt = rattle ? 20 * rattle.power * Math.exp(-rattle.t / 0.07) : 0;
   const back = 12 * pull + jolt;                   // head draws back with the pull, and jolts as the tongue lands
   const x = NECK.x - Math.sin(headAngle) * back, y = NECK.y + Math.cos(headAngle) * back;
-  turned(x, y, headAngle * HEAD_TURN, () => sprite('frog-eyes', 0, 0));
-  turned(x, y, headAngle * (HEAD_TURN + (1 - HEAD_TURN) * pointing), () => {
+  const a = headAngle * HEAD_TURN;
+  turned(x, y, a, () => sprite('frog-eyes', 0, 0));
+  drawShine(x, y, a);
+  // Always points along the shot. The head turns less than that, so the arrow stays centered between the eyes.
+  turned(x + Math.sin(a) * ARROW_PIVOT, y - Math.cos(a) * ARROW_PIVOT, headAngle, () => {
+    ctx.translate(0, ARROW_PIVOT);
     drawArrow(22 + STEM_LENGTH / frogView.scale * pull);
   });
 }
