@@ -123,11 +123,14 @@ const ART = {                                      // w, h, then the anchor insi
   'item-laser':      { w: 220, h: 220, x: 110, y: 110, svg: true },
   'catch-ticks':     { w: 206, h: 82, x: 103, y: 149 },
 };
+// On the test server, always load fresh art: browsers hold on to old copies there
+const local = /^(localhost|127\.|10\.|192\.168\.)/.test(location.hostname);
+const fresh = local ? '?' + Date.now() : '';
 const loadImage = src => new Promise((done, fail) => {
   const img = new Image();
   img.onload = () => done(img);
   img.onerror = () => fail(new Error('Missing art: ' + src));
-  img.src = src;
+  img.src = src + fresh;
 });
 async function loadArt() {
   // The large background is only needed when the screen has more pixels than the small one
@@ -887,7 +890,6 @@ loadArt().then(() => { paintScene(); requestAnimationFrame(frame); });
 </script>
 <script>
 // Installable, and playable offline. Off on the local network, where it would get in the way of live reload.
-const local = /^(localhost|127\.|10\.|192\.168\.)/.test(location.hostname);
 if (!local && 'serviceWorker' in navigator) addEventListener('load', async () => {
   try {
     await navigator.serviceWorker.register('sw.js');
