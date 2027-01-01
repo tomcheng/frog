@@ -73,7 +73,7 @@ const MAX_TURN = 1.05;     // how far the frog can aim either side of straight u
 const MAX_PULL = 130;      // pull length for a full-power shot, px
 const STEM_LENGTH = 85;    // how far the arrow's stem comes out at full pull, px
 const HEAD_TURN = 0.75;    // how much of the aim angle the head turns
-const BACK_TURN = 0.32;    // how much of it the markings on the back turn
+const SKIN_PULL = 0.8;     // how much the skin on the back follows the head's tilt, 0 = not at all
 const MIN_PULL = 15;       // shorter pulls just cancel
 const MAX_REACH = 0.84;    // shot distance at full pull, fraction of screen height
 const OUT_TIME = 0.16;     // seconds to shoot out
@@ -697,15 +697,17 @@ const SPOTS = 'M-14 248C16 236 46 254 42 282C38 310 2 322 -24 308C-50 292 -44 25
   + 'M-40 344C-24 338 -14 350 -20 362C-30 374 -50 370 -52 358C-52 350 -48 346 -40 344Z'
   + dot(46, 346, 10) + dot(-66, 296, 8) + dot(60, 262, 6);
 const RIDGES = 'M-68 156C-97 212 -97 266 -72 330C-89 266 -89 212 -68 156ZM67 156C94 206 94 254 74 300C86 254 86 206 67 156Z';
-// Where a point on the back shows once the frog has turned. The back is round, so markings slide
-// around it: the ones on the side it turns to get narrower. The shoulders turn more than the rump.
+// Where a point on the back goes when the head tilts. The skin is pulled along: by the shoulders it tilts
+// with the head, fading to nothing at the rump. So it bunches up on the side the head leans to, and
+// stretches on the other.
+const SHOULDERS = 180, RUMP = 390;
 function onBack(x, y) {
-  const round = 124;                               // half the back's width
-  const turn = headAngle * BACK_TURN * clamp(1.25 - (y - 140) / 320, 0, 1.25);
-  const a = Math.asin(clamp(x / round, -1, 1)) + turn;
-  return { x: round * Math.sin(clamp(a, -Math.PI / 2, Math.PI / 2)), squash: Math.cos(a) };
+  const k = clamp((RUMP - y) / (RUMP - SHOULDERS), 0, 1), tilt = headAngle * HEAD_TURN * SKIN_PULL;
+  const angle = tilt * k;
+  const lean = tilt * k * k * (RUMP - SHOULDERS) / 2;   // the spine curves toward the head
+  return { x: x * Math.cos(angle) + lean * 0.5, y: y + x * Math.sin(angle), angle };
 }
-const bend = path => new Path2D(path.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => `${onBack(+x, +y).x} ${y}`));
+const bend = path => new Path2D(path.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => { const p = onBack(+x, +y); return `${p.x} ${p.y}`; }));
 function drawMarkings() {
   ctx.save();
   ctx.translate(640, 2000);
@@ -740,7 +742,8 @@ function drawFrog(pull) {
     ctx.save();
     const at = onBack(0, (BACK_Y - 2000) / 1.28);
     ctx.translate(MOUTH.x + at.x * 1.28, BACK_Y);
-    ctx.scale(0.78 * at.squash, 0.78);
+    ctx.rotate(at.angle);
+    ctx.scale(0.78, 0.78);
     sprite('item-' + active, 0, 0);
     ctx.restore();
   }
