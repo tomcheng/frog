@@ -8,7 +8,8 @@ addEventListener('fetch', e => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const res = await fetch(e.request);
+      // no-cache: check that the browser's own copy is current, or new code could run with old art
+      const res = await fetch(e.request, { cache: 'no-cache' });
       if (res.ok) e.waitUntil(cache.put(e.request, res.clone()));
       return res;
     } catch (offline) {
