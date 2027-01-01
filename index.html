@@ -26,9 +26,10 @@
   #shop::backdrop { background: rgb(24 23 26 / 0.6); }
   #shop button { position: absolute; }
   #close { left: 84%; top: 6.2%; width: 13%; height: 11%; }
-  #buy-magnet, #buy-laser, #buy-fly { left: 67%; top: 31.5%; width: 27%; height: 13.5%; }
-  #buy-laser { top: 52.8%; }
-  #buy-fly { top: 74%; }
+  /* --y is the middle of the row. Once there's something to sell, the two buttons share it. */
+  #shop .buy, #shop .sell { left: 67%; width: 27%; top: calc((var(--y) - 57) / 8.5 * 1%); height: 13.5%; }
+  #shop .buy.half { top: calc((var(--y) - 80) / 8.5 * 1%); height: 8.9%; }
+  #shop .sell { top: calc((var(--y) + 4) / 8.5 * 1%); height: 8.9%; }
 </style>
 </head>
 <body>
@@ -51,9 +52,9 @@
       <path fill="none" stroke-width="21" d="M33 33L61 61M61 32L33 62"/><path fill="none" stroke="#c23f55" stroke-width="9" d="M33 33L61 61M61 32L33 62"/>
     </svg>
   </button>
-  <button id="buy-magnet"></button>
-  <button id="buy-laser"></button>
-  <button id="buy-fly"></button>
+  <button id="buy-magnet" class="buy" style="--y: 325"></button><button id="sell-magnet" class="sell" style="--y: 325"></button>
+  <button id="buy-laser" class="buy" style="--y: 506"></button><button id="sell-laser" class="sell" style="--y: 506"></button>
+  <button id="buy-fly" class="buy" style="--y: 686"></button><button id="sell-fly" class="sell" style="--y: 686"></button>
 </dialog>
 <script>
 // ---- Feel: tweak these ----
@@ -65,6 +66,7 @@ const TICK_TIME = 0.2;     // seconds the impact lines show on a catch
 const NEAR_MISS_R = 65;    // a miss this close to a fly counts as a near miss, px
 const PRICES = { magnet: 50, laser: 50 };   // flies
 const FLY_PRICES = [25, 50, 100, 200];      // each extra fly on screen; the last one is the most you can have
+const SELL_BACK = 0.9;     // how much of an item's price you get back for selling it
 const LASER_R = 30;        // size of the laser sight, px. A fly inside it when you let go is caught.
 const MAGNET_TIME = 0.08;  // seconds the magnet takes to pull in a near miss, at normal speed
 const SLOW = 0.5;          // game speed while it does, 1 = no slow motion
@@ -367,7 +369,7 @@ function save(key, value) {
   try { localStorage.setItem(key, value); } catch {}       // storage blocked: lasts until the page closes
 }
 
-// ---- Shop: opens from the fly count. Upgrades are kept for good. ----
+// ---- Shop: opens from the fly count. Upgrades are kept until sold. ----
 const shop = document.getElementById('shop');
 if (fresh) shop.style.backgroundImage = `url(art/shop.svg${fresh})`;
 const owned = { magnet: false, laser: false };
@@ -380,25 +382,50 @@ function setActive(item) {
 }
 // What the next one costs, or undefined if there's nothing left to buy
 const priceOf = item => item === 'fly' ? FLY_PRICES[extraFlies] : owned[item] ? undefined : PRICES[item];
+// What you get for selling one, or undefined if there's none to sell. Extra flies go back last one first.
+function refundOf(item) {
+  const paid = item === 'fly' ? FLY_PRICES[extraFlies - 1] : owned[item] ? PRICES[item] : undefined;
+  return paid && Math.floor(paid * SELL_BACK);
+}
 const SHOP_ITEMS = [...Object.keys(PRICES), 'fly'];
+const SELL = ['M46 14C38 -6 4 -4 5 26C6 52 48 46 48 74C48 106 8 106 2 84', 'M44 0H4V100H46M4 50H38', 'M4 0V100H42', 'M4 0V100H42']
+  .map((d, i) => `<path d="${d}" transform="translate(${[0, 80, 158, 230][i]})"/>`).join('');
+const priceTag = (num, x, y, size) =>              // a fly and a number beside it
+  `<use href="#fly" x="${x}" y="${y}" width="${size * 1.12}" height="${size * 1.2}"/><g transform="translate(${x + size * 1.28} ${y + size * 0.1})">${num.art}</g>`;
 function showShop() {
   for (const item of SHOP_ITEMS) {
-    const button = document.getElementById('buy-' + item), price = priceOf(item), sold = price === undefined, short = flies < price;
-    button.disabled = sold || short;
-    button.setAttribute('aria-label', sold ? (item === 'fly' ? 'All extra flies owned' : `${item}, owned`)
-      : `Buy ${item === 'fly' ? 'an extra fly' : 'the ' + item} for ${price} flies`);
-    let art = OWNED;
-    if (!sold) {
-      const num = number(price, price < 100 ? 50 : 44), x = (194 - num.width - 60) / 2;
-      art = `${short ? plate(194, 115, '#8f8a7c', '#736e62', '#a8a393') : plate(194, 115, '#8ca24c', '#6c8238', '#c3d089')
-        }<g opacity="${short ? 0.55 : 1}"><use href="#fly" x="${x}" y="24" width="56" height="60"/><g transform="translate(${x + 64} ${price < 100 ? 29 : 32})">${num.art}</g></g>`;
+    const name = item === 'fly' ? 'an extra fly' : 'the ' + item;
+    const price = priceOf(item), refund = refundOf(item), sold = price === undefined, short = flies < price;
+    const buy = document.getElementById('buy-' + item), sell = document.getElementById('sell-' + item);
+    buy.disabled = sold || short;
+    buy.classList.toggle('half', !!refund);        // makes room for the sell button
+    buy.setAttribute('aria-label', sold ? (item === 'fly' ? 'All extra flies owned' : `${item}, owned`) : `Buy ${name} for ${price} flies`);
+    const h = refund ? 76 : 115;
+    if (sold) buy.innerHTML = `<svg viewBox="0 0 194 115" aria-hidden="true" stroke-linejoin="round">${OWNED}</svg>`;
+    else {
+      const size = refund ? 38 : price < 100 ? 50 : 44, num = number(price, size);
+      buy.innerHTML = `<svg viewBox="0 0 194 ${h}" aria-hidden="true" stroke-linejoin="round">${
+        short ? plate(194, h, '#8f8a7c', '#736e62', '#a8a393') : plate(194, h, '#8ca24c', '#6c8238', '#c3d089')
+        }<g opacity="${short ? 0.55 : 1}">${priceTag(num, (194 - num.width - size * 1.28) / 2, h / 2 - size * 0.62, size)}</g></svg>`;
     }
-    button.innerHTML = `<svg viewBox="0 0 194 115" aria-hidden="true" stroke-linejoin="round">${art}</svg>`;
+    sell.hidden = !refund;
+    if (!refund) continue;
+    sell.setAttribute('aria-label', `Sell ${name} for ${refund} flies`);
+    const num = number(refund, 30), x = (194 - 76 - 38 - num.width) / 2;
+    sell.innerHTML = `<svg viewBox="0 0 194 76" aria-hidden="true" stroke-linejoin="round">${plate(194, 76, '#c98a4b', '#a2652f', '#e6b981')
+      }<g transform="translate(97 38) scale(${Math.min(1, 158 / (194 - 2 * x))}) translate(-97 -38)"><g transform="translate(${x + 3} 26) scale(0.24) skewX(-9)" fill="none" stroke="${INK}" stroke-width="18" stroke-linecap="square">${SELL}</g>${
+      priceTag(num, x + 76, 19, 30)}</g></svg>`;
   }
 }
-for (const item of SHOP_ITEMS) document.getElementById('buy-' + item).addEventListener('click', () => {
+// Buttons change places after a deal, so a quick second tap is ignored rather than undoing it
+let lastDeal = -Infinity;
+function deal(amount) {
+  lastDeal = performance.now();
+  setFlies(flies + amount);
+}
+function buyItem(item) {
   const price = priceOf(item);
-  if (price === undefined || flies < price) return;
+  if (price === undefined || flies < price || performance.now() - lastDeal < 350) return;
   if (item === 'fly') {
     save('frog-extra-flies', ++extraFlies);
     targets.push(flyIn());
@@ -407,8 +434,26 @@ for (const item of SHOP_ITEMS) document.getElementById('buy-' + item).addEventLi
     save('frog-' + item, 1);
     setActive(item);                               // put to use right away
   }
-  setFlies(flies - price);
-});
+  deal(-price);
+}
+function sellItem(item) {
+  const refund = refundOf(item);
+  if (!refund || performance.now() - lastDeal < 350) return;
+  if (item === 'fly') {
+    save('frog-extra-flies', --extraFlies);
+    const free = targets.findIndex(g => !g.stuck && g !== locked);   // not one the tongue is busy with
+    targets.splice(free, 1);                       // -1 takes the last one
+  } else {
+    owned[item] = false;
+    save('frog-' + item, 0);
+    if (active === item) setActive(Object.keys(owned).find(other => owned[other]) || null);
+  }
+  deal(refund);
+}
+for (const item of SHOP_ITEMS) {
+  document.getElementById('buy-' + item).addEventListener('click', () => buyItem(item));
+  document.getElementById('sell-' + item).addEventListener('click', () => sellItem(item));
+}
 document.getElementById('flies').addEventListener('click', () => shop.showModal());
 document.getElementById('close').addEventListener('click', () => shop.close());
 shop.addEventListener('click', e => { if (e.target === shop) shop.close(); });   // tapped outside the panel
