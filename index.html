@@ -60,8 +60,9 @@ const WORD_TIME = 0.6;     // seconds a word stays up
 const TICK_TIME = 0.2;     // seconds the impact lines show on a catch
 const NEAR_MISS_R = 65;    // a miss this close to a fly counts as a near miss, px
 const MAGNET_PRICE = 50;   // flies
-const MAGNET_TIME = 0.09;  // seconds a magnet takes to pull in a near miss
-const SPARK_RATE = 20;     // times a second the magnet's lightning changes shape
+const MAGNET_TIME = 0.08;  // seconds the magnet takes to pull in a near miss, at normal speed
+const SLOW = 0.5;          // game speed while it does, 1 = no slow motion
+const SLOW_EASE = 18;      // how quickly the slow motion comes and goes
 const CATCH_ZONE = 40;     // only the last this many px of a shot can catch
 const CATCH_R = 17;        // how close the tongue's end must get to a fly
 const GRAB_R = 90;         // how close to the middle of the frog a press must be to grab it
@@ -695,37 +696,18 @@ const flyAt = g => g.stuck
   ? toArt(home.x + tip.x + g.stuck.x, home.y + tip.y + g.stuck.y)
   : toArt(g.x * W, g.y * H);
 
-// Lightning around the end of a magnetic tongue, and jumping to a fly it's pulling in.
-// Jumps to a new shape SPARK_RATE times a second.
-function drawSparks() {
-  if (!magnet || (state !== 'out' && state !== 'back') || Math.hypot(tip.x, tip.y) < 90 || to.y > 0) return;
-  const beat = Math.floor(clock * SPARK_RATE);
-  let n = 0;
-  const random = () => { const v = Math.sin(beat * 127.1 + ++n * 311.7) * 43758.5453; return v - Math.floor(v); };
-  let path = '';
-  const bolt = (a, b, joints, sway) => {
-    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
-    path += `M${a.x} ${a.y}`;
-    for (let i = 1; i < joints; i++) {
-      const k = i / joints, off = (i % 2 ? 1 : -1) * sway * (0.5 + random());
-      path += `L${a.x + dx * k - dy / len * off} ${a.y + dy * k + dx / len * off}`;
-    }
-    path += `L${b.x} ${b.y}`;
-  };
-  const end = toArt(home.x + tip.x, home.y + tip.y), turn = random() * Math.PI * 2;
-  const around = (angle, r) => ({ x: end.x + Math.cos(angle) * r, y: end.y + Math.sin(angle) * r });
-  for (let i = 0; i < 5; i++) {
-    const angle = turn + (i + random() * 0.6) * Math.PI * 2 / 5;
-    bolt(around(angle, 52), around(angle + random() * 0.4 - 0.2, 88 + random() * 34), 3, 11);
-  }
-  for (const g of targets) if (g.magnet) {
-    bolt(end, flyAt(g), 5, 15);
-    bolt(end, flyAt(g), 4, -19);
-  }
-  const shape = new Path2D(path);
-  ctx.lineJoin = ctx.lineCap = 'round';
-  ctx.lineWidth = 15; ctx.strokeStyle = INK; ctx.stroke(shape);
-  ctx.lineWidth = 6.5; ctx.strokeStyle = '#ffe27a'; ctx.stroke(shape);
+// A small ink lightning mark while the magnet pulls a fly in: between it and the tongue,
+// moving out beside them as the gap closes
+const SPARK = new Path2D('M-29 5L1 -11L-3 11L29 -5');
+function drawSpark(g) {
+  const end = toArt(home.x + tip.x, home.y + tip.y), fly = flyAt(g);
+  const dx = fly.x - end.x, dy = fly.y - end.y, gap = Math.hypot(dx, dy) || 1;
+  const aside = Math.max(0, 150 - gap) * 0.55 * (dx > 0 ? 1 : -1);     // upward, whichever side the fly is on
+  ctx.translate((end.x + fly.x) / 2 + dy / gap * aside, (end.y + fly.y) / 2 - dx / gap * aside);
+  ctx.rotate(Math.atan2(dy, dx));
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.lineWidth = 6.5; ctx.strokeStyle = INK;
+  ctx.stroke(SPARK);
 }
 
 // Keeps a word on screen beside (x, y); if there's no room beside it, moves the word above or below
@@ -781,7 +763,7 @@ function draw() {
   inView(frogView, () => onLid(() => sprite('can-lid', 175, 2524)));
   if (d > 0) inView(frogView, () => drawTongue(MOUTH.x + tip.x / frogView.scale, MOUTH.y + tip.y / frogView.scale));
 
-  inView(view, drawSparks);
+  for (const g of targets) if (g.magnet) inView(view, () => drawSpark(g));
 
   // A caught fly rides on the tongue and goes behind the frog with it
   inView(view, () => { for (const g of targets) if (g.stuck) {
@@ -808,13 +790,25 @@ function draw() {
 }
 
 let last = performance.now();
+// Slow motion as the magnet grabs a fly: from just before a near miss until the fly is on the tongue
+let pace = 1;
+function magnetMoment() {
+  if (!magnet) return false;
+  if (targets.some(g => g.magnet)) return true;
+  if (state !== 'out' || Math.hypot(to.x - tip.x, to.y - tip.y) > CATCH_ZONE || targets.some(g => g.stuck)) return false;
+  const gaps = targets.map(g => distToSegment({ x: g.x * W - home.x, y: g.y * H - home.y }, tip, to));
+  const gap = Math.min(...gaps);
+  return gap >= CATCH_R + TARGET_R && gap < NEAR_MISS_R;
+}
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
   if (!shop.open) {                                // everything holds still behind the shop
-    clock += dt;
-    moveFlies(dt);
-    update(dt);
-    turnHead(dt);
+    pace += ((magnetMoment() ? SLOW : 1) - pace) * Math.min(1, dt * SLOW_EASE);
+    const step = dt * pace;
+    clock += step;
+    moveFlies(step);
+    update(step);
+    turnHead(step);
   }
   last = now;
   draw();
