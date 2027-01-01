@@ -25,7 +25,7 @@
           background: url(art/shop.svg) center / 100% 100%; }
   #shop::backdrop { background: rgb(24 23 26 / 0.6); }
   #shop button { position: absolute; }
-  #shop .note { position: absolute; left: 28.6%; top: 78.8%; width: 37.5%; pointer-events: none; }
+  #shop .note { position: absolute; left: 28.6%; top: calc((var(--y) + 9) / 8.5 * 1%); width: 37.5%; pointer-events: none; }
   #close { left: 84%; top: 6.2%; width: 13%; height: 11%; }
   /* --y is the middle of the row. With one to buy and one to sell, the two buttons share it. */
   #shop .buy, #shop .sell { left: 67%; width: 27%; top: calc((var(--y) - 57) / 8.5 * 1%); height: 13.5%; }
@@ -57,8 +57,6 @@
   <button id="buy-fly" class="buy" style="--y: 300"></button><button id="sell-fly" class="sell" style="--y: 300"></button>
   <button id="buy-laser" class="buy" style="--y: 481"></button><button id="sell-laser" class="sell" style="--y: 481"></button>
   <button id="buy-magnet" class="buy" style="--y: 661"></button><button id="sell-magnet" class="sell" style="--y: 661"></button>
-  <!-- What the magnet row says: before buying it, before upgrading it, and after -->
-  <img class="note" src="art/magnet-note-0.svg" alt="Sucks in near misses"><img class="note" src="art/magnet-note-1.svg" alt="Upgrade grabs several at once"><img class="note" src="art/magnet-note-2.svg" alt="Grabs several flies at once">
 </dialog>
 <script>
 // ---- Feel: tweak these ----
@@ -69,10 +67,11 @@ const WORD_TIME = 0.6;     // seconds a word stays up
 const TICK_TIME = 0.2;     // seconds the impact lines show on a catch
 const NEAR_MISS_R = 65;    // a miss this close to a fly counts as a near miss, px
 const PRICES = {            // in flies. An item with several prices can be bought that many times.
-  fly: [25, 50, 100, 200, 400, 800, 1200, 1600, 2000],   // each puts one more fly on screen
+  fly: [25, 50, 100, 200, 400],        // see FLY_COUNTS
   laser: [50],
   magnet: [100, 200],      // the second is the upgrade that grabs every fly nearby
 };
+const FLY_COUNTS = [1, 2, 3, 5, 7, 10];   // flies on screen to start with, then after each upgrade
 const SELL_BACK = 0.9;     // how much of an item's price you get back for selling it
 const LASER_R = 30;        // size of the laser sight, px. A fly inside it when you let go is caught.
 const MAGNET_TIME = 0.08;  // seconds the magnet takes to pull in a near miss, at normal speed
@@ -379,7 +378,6 @@ function save(key, value) {
 // ---- Shop: opens from the fly count. Upgrades are kept until sold. ----
 const shop = document.getElementById('shop');
 if (fresh) shop.style.backgroundImage = `url(art/shop.svg${fresh})`;
-if (fresh) for (const note of document.querySelectorAll('.note')) note.src += fresh;
 const level = { fly: 0, laser: 0, magnet: 0 };   // how many times each has been bought
 const WEARABLE = ['magnet', 'laser'];            // used one at a time
 const saveKey = item => item === 'fly' ? 'frog-extra-flies' : 'frog-' + item;
@@ -392,13 +390,28 @@ function setActive(item) {
 const priceOf = item => PRICES[item][level[item]];
 // What you get for selling one, or undefined if there's none to sell. The last one bought goes back first.
 const refundOf = item => level[item] ? Math.floor(PRICES[item][level[item] - 1] * SELL_BACK) : undefined;
-const nameOf = (item, n) => item === 'fly' ? 'an extra fly' : n ? `the ${item} upgrade` : 'the ' + item;
+const nameOf = (item, n) => item === 'fly' ? `the upgrade to ${FLY_COUNTS[n + 1]} flies` : n ? `the ${item} upgrade` : 'the ' + item;
 const SELL = ['M46 14C38 -6 4 -4 5 26C6 52 48 46 48 74C48 106 8 106 2 84', 'M44 0H4V100H46M4 50H38', 'M4 0V100H42', 'M4 0V100H42']
   .map((d, i) => `<path d="${d}" transform="translate(${[0, 80, 158, 230][i]})"/>`).join('');
 const priceTag = (num, x, y, size) =>              // a fly and a number beside it
   `<use href="#fly" x="${x}" y="${y}" width="${size * 1.12}" height="${size * 1.2}"/><g transform="translate(${x + size * 1.28} ${y + size * 0.1})">${num.art}</g>`;
+// What a row says changes as you buy: one picture per level
+const NOTES = {
+  fly: FLY_COUNTS.map((_, n) => n < PRICES.fly.length ? `Upgrade to ${FLY_COUNTS[n + 1]} flies on screen` : `${FLY_COUNTS[n]} flies on screen`),
+  magnet: ['Sucks in near misses', 'Upgrade grabs several at once', 'Grabs several flies at once'],
+};
+for (const item in NOTES) NOTES[item] = NOTES[item].map((alt, n) => {
+  const note = new Image();
+  note.className = 'note';
+  note.alt = alt;
+  note.src = `art/${item}-note-${n}.svg${fresh}`;
+  const sell = document.getElementById('sell-' + item);
+  note.style.cssText = sell.style.cssText;         // the same row
+  sell.after(note);
+  return note;
+});
 function showShop() {
-  document.querySelectorAll('.note').forEach((note, n) => { note.hidden = n !== level.magnet; });
+  for (const item in NOTES) NOTES[item].forEach((note, n) => { note.hidden = n !== level[item]; });
   for (const item in PRICES) {
     const price = priceOf(item), refund = refundOf(item), sold = price === undefined, short = flies < price;
     const buy = document.getElementById('buy-' + item), sell = document.getElementById('sell-' + item);
@@ -431,7 +444,7 @@ function buyItem(item) {
   const price = priceOf(item);
   if (price === undefined || flies < price || performance.now() - lastDeal < 350) return;
   save(saveKey(item), ++level[item]);
-  if (item === 'fly') targets.push(flyIn());
+  if (item === 'fly') while (targets.length < FLY_COUNTS[level.fly]) targets.push(flyIn());
   else setActive(item);                            // put to use right away
   deal(-price);
 }
@@ -439,7 +452,7 @@ function sellItem(item) {
   const refund = refundOf(item);
   if (!refund || performance.now() - lastDeal < 350) return;
   save(saveKey(item), --level[item]);
-  if (item === 'fly') {
+  if (item === 'fly') while (targets.length > FLY_COUNTS[level.fly]) {
     const free = targets.findIndex(g => !g.stuck && g !== locked);   // not one the tongue is busy with
     targets.splice(free, 1);                       // -1 takes the last one
   } else if (!level[item] && active === item) setActive(WEARABLE.find(other => level[other]) || null);
@@ -458,7 +471,7 @@ try {
   flies = Math.max(0, parseInt(localStorage.getItem('frog-flies'), 10) || 0);
 } catch {}
 if (!level[active]) active = active !== 'none' && WEARABLE.find(item => level[item]) || null;
-while (targets.length < 1 + level.fly) targets.push(newTarget());
+while (targets.length < FLY_COUNTS[level.fly]) targets.push(newTarget());
 setFlies(flies);
 
 // A random catch word, but never the same one twice in a row
