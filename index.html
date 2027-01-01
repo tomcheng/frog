@@ -16,21 +16,54 @@
            display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 8px; box-sizing: border-box;
            background: #e6dfc8; border: 2.5px solid #18171a; border-radius: 15px; box-shadow: 0 3px 0 #18171a;
            font: 800 16px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #18171a;
-           pointer-events: none; -webkit-user-select: none; user-select: none; }
-  #flies svg { width: 22px; height: 22px; }
+           -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #flies::after { content: ''; position: absolute; inset: -12px; }   /* easier to tap than it looks */
+  #flies:active, #shop button:enabled:active { transform: translateY(3px); box-shadow: none; }
+  .fly { width: 22px; height: 22px; }
+  #shop { width: min(340px, 100vw - 32px); box-sizing: border-box; padding: 0; color: #18171a; background: #e6dfc8;
+          border: 3px solid #18171a; border-radius: 18px; box-shadow: 0 5px 0 #18171a; font: 500 14px/1.35 system-ui, sans-serif;
+          -webkit-user-select: none; user-select: none; }
+  #shop::backdrop { background: rgb(24 23 26 / 0.6); }
+  #shop > div { padding: 16px; }
+  #shop header, .item { display: flex; align-items: center; gap: 12px; }
+  #shop header { justify-content: space-between; margin-bottom: 14px; }
+  #shop h2, #shop h3, #shop p { margin: 0; }
+  #shop h2 { font-size: 20px; font-weight: 800; }
+  #shop h3 { font-size: 16px; font-weight: 800; }
+  .item > div { flex: 1; }
+  .item > svg { width: 44px; height: 44px; flex: none; }
+  #shop button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 40px; padding: 0 12px;
+                 font: 800 15px/1 system-ui, sans-serif; color: #18171a; background: #98ae56; border: 2.5px solid #18171a;
+                 border-radius: 12px; box-shadow: 0 3px 0 #18171a; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #shop #close { padding: 0; background: #cfc6ab; }
+  #shop button:disabled { background: #cfc6ab; color: #6b665a; box-shadow: none; }
+  #shop button:disabled .fly { opacity: 0.5; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="flies">
-  <svg viewBox="-46 -80 100 122" stroke="#18171a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" aria-label="Flies">
+<svg width="0" height="0" style="position: absolute">
+  <symbol id="fly" viewBox="-46 -80 100 122" stroke="#18171a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
     <path fill="#fff" d="M-8 -12C-40 -34 -44 -64 -24 -68C-6 -70 4 -40 2 -14ZM8 -14C-2 -50 10 -80 28 -74C46 -68 34 -32 18 -12Z"/>
     <path fill="none" d="M-10 14L-20 34M8 16L4 38M24 14L28 34"/>
     <g fill="#18171a" stroke="none"><ellipse cx="12" cy="2" rx="36" ry="19"/><circle cx="-24" r="17"/></g>
     <circle cx="-29" cy="-4" r="7" fill="#fff" stroke="none"/>
-  </svg>
-  <span id="count">0</span>
-</div>
+  </symbol>
+</svg>
+<button id="flies" aria-label="Flies caught, open the shop"><svg class="fly"><use href="#fly"/></svg><span id="count">0</span></button>
+<dialog id="shop">
+  <div>
+    <header><h2>Shop</h2><button id="close" aria-label="Close">✕</button></header>
+    <section class="item">
+      <svg viewBox="0 0 48 48" stroke="#18171a" stroke-width="3" stroke-linejoin="round">
+        <path fill="#b65761" d="M6 6H17V25A7 7 0 0 0 31 25V6H42V25A18 18 0 0 1 6 25Z"/>
+        <path fill="#dfe3e0" d="M6 6H17V15H6ZM31 6H42V15H31Z"/>
+      </svg>
+      <div><h3>Magnet</h3><p>Near misses get sucked onto your tongue.</p></div>
+      <button id="buy-magnet"></button>
+    </section>
+  </div>
+</dialog>
 <script>
 // ---- Feel: tweak these ----
 const HOME_Y = 0.78;       // frog's mouth, fraction of screen height
@@ -39,6 +72,8 @@ const CATCH_WORDS = ['slurp', 'snap', 'thwip', 'thwap'];
 const WORD_TIME = 0.6;     // seconds a word stays up
 const TICK_TIME = 0.2;     // seconds the impact lines show on a catch
 const NEAR_MISS_R = 65;    // a miss this close to a fly counts as a near miss, px
+const MAGNET_PRICE = 100;  // flies
+const MAGNET_TIME = 0.09;  // seconds a magnet takes to pull in a near miss
 const CATCH_ZONE = 40;     // only the last this many px of a shot can catch
 const CATCH_R = 17;        // how close the tongue's end must get to a fly
 const GRAB_R = 90;         // how close to the middle of the frog a press must be to grab it
@@ -271,9 +306,34 @@ let flies = 0;
 function setFlies(n) {
   flies = n;
   document.getElementById('count').textContent = n;
-  try { localStorage.setItem('frog-flies', n); } catch {}   // storage blocked: lasts until the page closes
+  save('frog-flies', n);
+  showShop();
 }
-try { setFlies(Math.max(0, parseInt(localStorage.getItem('frog-flies'), 10) || 0)); } catch {}
+function save(key, value) {
+  try { localStorage.setItem(key, value); } catch {}       // storage blocked: lasts until the page closes
+}
+
+// ---- Shop: opens from the fly count. Upgrades are kept for good. ----
+const shop = document.getElementById('shop'), buyMagnet = document.getElementById('buy-magnet');
+let magnet = false;
+function showShop() {
+  buyMagnet.disabled = magnet || flies < MAGNET_PRICE;
+  buyMagnet.innerHTML = magnet ? 'Owned' : `<svg class="fly"><use href="#fly"/></svg>${MAGNET_PRICE}`;
+}
+buyMagnet.addEventListener('click', () => {
+  if (magnet || flies < MAGNET_PRICE) return;
+  magnet = true;
+  save('frog-magnet', 1);
+  setFlies(flies - MAGNET_PRICE);
+});
+document.getElementById('flies').addEventListener('click', () => shop.showModal());
+document.getElementById('close').addEventListener('click', () => shop.close());
+shop.addEventListener('click', e => { if (e.target === shop) shop.close(); });   // tapped outside the panel
+try {
+  magnet = localStorage.getItem('frog-magnet') === '1';
+  flies = Math.max(0, parseInt(localStorage.getItem('frog-flies'), 10) || 0);
+} catch {}
+setFlies(flies);
 
 // A random catch word, but never the same one twice in a row
 let lastWord = null;
@@ -302,6 +362,24 @@ function rattleBuzz(power) {
   return pattern;
 }
 
+// A fly has met the tongue, at (x, y) as fractions of the screen
+function caughtFly(g, x, y) {
+  effect = { kind: 'catch', word: catchWord(), fly: g, x, y, t: 0 };
+  buzz(BUZZ_CATCH);
+  setFlies(flies + 1);
+}
+
+// Draws a near miss onto the end of the tongue, faster as it gets closer
+function pullIn(g, dt) {
+  const m = g.magnet;
+  m.t = Math.min(1, m.t + dt / MAGNET_TIME);
+  const k = 1 - m.t * m.t * (1 - Math.min(1, STUCK_R / (Math.hypot(m.x, m.y) || 1)));
+  g.stuck = { x: m.x * k, y: m.y * k };
+  if (m.t < 1) return;
+  g.magnet = null;
+  caughtFly(g, (home.x + tip.x) / W, (home.y + tip.y) / H);
+}
+
 function update(dt) {
   if (effect && (effect.t += dt) > WORD_TIME) effect = null;
   if (rattle && (rattle.t += dt) > RATTLE_TIME) rattle = null;
@@ -322,28 +400,30 @@ function update(dt) {
       const gap = distToSegment(p, start, tip);
       if (!g.stuck && (!nearest || gap < nearest.gap)) nearest = { fly: g, gap };
       if (!g.stuck && gap < CATCH_R + TARGET_R) {
-        if (!targets.some(o => o.stuck)) {         // one per shot
-          effect = { kind: 'catch', word: catchWord(), fly: g, x: g.x, y: g.y, t: 0 };
-          buzz(BUZZ_CATCH);
-        }
+        caughtFly(g, g.x, g.y);
         const d = Math.hypot(p.x - tip.x, p.y - tip.y) || 1;
         const k = Math.min(1, STUCK_R / d);
         g.stuck = { x: (p.x - tip.x) * k, y: (p.y - tip.y) * k };
-        setFlies(flies + 1);
       }
     }
     if (t === 1) {
       state = 'back'; t = 0;
       if (nearest && nearest.gap < NEAR_MISS_R && !targets.some(g => g.stuck)) {
         const g = nearest.fly;
-        dodge(g);
-        effect = { kind: 'miss', word: 'bzzt', fly: g, below: g.goal.y < 0.16, t: 0 };
+        if (magnet) {
+          g.stuck = { x: g.x * W - home.x - tip.x, y: g.y * H - home.y - tip.y };
+          g.magnet = { ...g.stuck, t: 0 };
+        } else {
+          dodge(g);
+          effect = { kind: 'miss', word: 'bzzt', fly: g, below: g.goal.y < 0.16, t: 0 };
+        }
       }
     }
   } else {
     t = Math.min(1, t + dt / BACK_TIME);
     const k = 1 - t ** 3;
     tip = { x: to.x * k, y: to.y * k };
+    for (const g of targets) if (g.magnet) pullIn(g, t === 1 ? MAGNET_TIME : dt);
     if (t === 1) {
       state = 'idle';
       tip = { x: 0, y: 0 };
@@ -699,6 +779,9 @@ if (!local && 'serviceWorker' in navigator) addEventListener('load', async () =>
 </script>
 <script>
 // Dev only: reload when this file changes on the server. Skipped on the real site (local is set above).
+// Opening the page with ?flies=100 starts over with that many flies and no upgrades, for testing the shop
+const testFlies = new URLSearchParams(location.search).get('flies');
+if (local && testFlies !== null) { magnet = false; save('frog-magnet', 0); setFlies(+testFlies || 0); }
 let version = null;
 if (local) setInterval(async () => {
   try {
