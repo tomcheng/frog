@@ -26,10 +26,11 @@
   #shop::backdrop { background: rgb(24 23 26 / 0.6); }
   #shop button { position: absolute; }
   #close { left: 84%; top: 6.2%; width: 13%; height: 11%; }
-  /* --y is the middle of the row. Once there's something to sell, the two buttons share it. */
+  /* --y is the middle of the row. With one to buy and one to sell, the two buttons share it. */
   #shop .buy, #shop .sell { left: 67%; width: 27%; top: calc((var(--y) - 57) / 8.5 * 1%); height: 13.5%; }
   #shop .buy.half { top: calc((var(--y) - 80) / 8.5 * 1%); height: 8.9%; }
-  #shop .sell { top: calc((var(--y) + 4) / 8.5 * 1%); height: 8.9%; }
+  #shop .sell { top: calc((var(--y) - 38) / 8.5 * 1%); height: 8.9%; }
+  #shop .buy.half + .sell { top: calc((var(--y) + 4) / 8.5 * 1%); }
 </style>
 </head>
 <body>
@@ -375,7 +376,6 @@ if (fresh) shop.style.backgroundImage = `url(art/shop.svg${fresh})`;
 const owned = { magnet: false, laser: false };
 let extraFlies = 0;        // bought so far
 let active = null;         // the upgrade in use, and shown on the frog's back: 'magnet', 'laser' or null
-const OWNED = `<g transform="translate(18 34) rotate(-8 80 20)"><path d="M-12 -14L170 -18L174 56L-8 60Z" fill="none" stroke="#a23348" stroke-width="7"/><g fill="none" stroke="#a23348" stroke-width="20" stroke-linejoin="round" stroke-linecap="square" transform="translate(0 0) scale(0.4) skewX(-9)"><path d="M27 0C-4 0 -4 100 27 100C58 100 58 0 27 0Z" transform="translate(0 0.0) rotate(0.0 27 50)"/><path d="M0 0L14 100L32 34L50 100L64 0" transform="translate(82 0.0) rotate(0.0 27 50)"/><path d="M4 100V0L50 100V0" transform="translate(174 0.0) rotate(0.0 27 50)"/><path d="M44 0H4V100H46M4 50H38" transform="translate(256 0.0) rotate(0.0 27 50)"/><path d="M4 0V100H18C60 96 60 4 18 0H4" transform="translate(330 0.0) rotate(0.0 27 50)"/></g></g>`;
 function setActive(item) {
   active = item;
   save('frog-active', item || 'none');
@@ -397,13 +397,12 @@ function showShop() {
     const name = item === 'fly' ? 'an extra fly' : 'the ' + item;
     const price = priceOf(item), refund = refundOf(item), sold = price === undefined, short = flies < price;
     const buy = document.getElementById('buy-' + item), sell = document.getElementById('sell-' + item);
-    buy.disabled = sold || short;
-    buy.classList.toggle('half', !!refund);        // makes room for the sell button
-    buy.setAttribute('aria-label', sold ? (item === 'fly' ? 'All extra flies owned' : `${item}, owned`) : `Buy ${name} for ${price} flies`);
-    const h = refund ? 76 : 115;
-    if (sold) buy.innerHTML = `<svg viewBox="0 0 194 115" aria-hidden="true" stroke-linejoin="round">${OWNED}</svg>`;
-    else {
-      const size = refund ? 38 : price < 100 ? 50 : 44, num = number(price, size);
+    buy.hidden = sold;
+    buy.disabled = short;
+    buy.classList.toggle('half', !sold && !!refund);   // makes room for the sell button
+    if (!sold) {
+      buy.setAttribute('aria-label', `Buy ${name} for ${price} flies`);
+      const h = refund ? 76 : 115, size = refund ? 38 : price < 100 ? 50 : 44, num = number(price, size);
       buy.innerHTML = `<svg viewBox="0 0 194 ${h}" aria-hidden="true" stroke-linejoin="round">${
         short ? plate(194, h, '#8f8a7c', '#736e62', '#a8a393') : plate(194, h, '#8ca24c', '#6c8238', '#c3d089')
         }<g opacity="${short ? 0.55 : 1}">${priceTag(num, (194 - num.width - size * 1.28) / 2, h / 2 - size * 0.62, size)}</g></svg>`;
