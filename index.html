@@ -238,11 +238,12 @@ function aim() {
   const power = MAX_REACH * H / MAX_PULL;
   return { x: -tip.x * power, y: -tip.y * power };
 }
-// Tapping the frog's back swaps between the upgrades, if both are owned
+// Tapping the frog's back steps through the owned upgrades, then none
 function tapBack() {
   const x = grab.x - canvas.offsetLeft - home.x, y = grab.y - home.y - (BACK_Y - MOUTH.y) * frogView.scale;
-  if (!owned.magnet || !owned.laser || Math.hypot(x, y) > 45) return;
-  setActive(active === 'magnet' ? 'laser' : 'magnet');
+  const choices = [...Object.keys(owned).filter(item => owned[item]), null];
+  if (choices.length < 2 || Math.hypot(x, y) > 45) return;
+  setActive(choices[(choices.indexOf(active) + 1) % choices.length]);
   buzz(BUZZ_SHOOT);
 }
 function release(e, fire) {
@@ -366,7 +367,7 @@ let active = null;         // the upgrade in use, and shown on the frog's back: 
 const OWNED = `<g transform="translate(18 34) rotate(-8 80 20)"><path d="M-12 -14L170 -18L174 56L-8 60Z" fill="none" stroke="#a23348" stroke-width="7"/><g fill="none" stroke="#a23348" stroke-width="20" stroke-linejoin="round" stroke-linecap="square" transform="translate(0 0) scale(0.4) skewX(-9)"><path d="M27 0C-4 0 -4 100 27 100C58 100 58 0 27 0Z" transform="translate(0 0.0) rotate(0.0 27 50)"/><path d="M0 0L14 100L32 34L50 100L64 0" transform="translate(82 0.0) rotate(0.0 27 50)"/><path d="M4 100V0L50 100V0" transform="translate(174 0.0) rotate(0.0 27 50)"/><path d="M44 0H4V100H46M4 50H38" transform="translate(256 0.0) rotate(0.0 27 50)"/><path d="M4 0V100H18C60 96 60 4 18 0H4" transform="translate(330 0.0) rotate(0.0 27 50)"/></g></g>`;
 function setActive(item) {
   active = item;
-  save('frog-active', item);
+  save('frog-active', item || 'none');
 }
 function showShop() {
   for (const item in PRICES) {
@@ -394,7 +395,7 @@ try {
   active = localStorage.getItem('frog-active');
   flies = Math.max(0, parseInt(localStorage.getItem('frog-flies'), 10) || 0);
 } catch {}
-if (!owned[active]) active = Object.keys(owned).find(item => owned[item]) || null;
+if (!owned[active]) active = active !== 'none' && Object.keys(owned).find(item => owned[item]) || null;
 setFlies(flies);
 
 // A random catch word, but never the same one twice in a row
