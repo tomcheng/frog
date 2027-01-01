@@ -25,6 +25,7 @@
           background: url(art/shop.svg) center / 100% 100%; }
   #shop::backdrop { background: rgb(24 23 26 / 0.6); }
   #shop button { position: absolute; }
+  #shop .note { position: absolute; left: 28.6%; top: 78.8%; width: 37.5%; pointer-events: none; }
   #close { left: 84%; top: 6.2%; width: 13%; height: 11%; }
   /* --y is the middle of the row. With one to buy and one to sell, the two buttons share it. */
   #shop .buy, #shop .sell { left: 67%; width: 27%; top: calc((var(--y) - 57) / 8.5 * 1%); height: 13.5%; }
@@ -56,6 +57,8 @@
   <button id="buy-fly" class="buy" style="--y: 300"></button><button id="sell-fly" class="sell" style="--y: 300"></button>
   <button id="buy-laser" class="buy" style="--y: 481"></button><button id="sell-laser" class="sell" style="--y: 481"></button>
   <button id="buy-magnet" class="buy" style="--y: 661"></button><button id="sell-magnet" class="sell" style="--y: 661"></button>
+  <!-- What the magnet row says: before buying it, before upgrading it, and after -->
+  <img class="note" src="art/magnet-note-0.svg" alt="Sucks in near misses"><img class="note" src="art/magnet-note-1.svg" alt="Upgrade grabs several at once"><img class="note" src="art/magnet-note-2.svg" alt="Grabs several flies at once">
 </dialog>
 <script>
 // ---- Feel: tweak these ----
@@ -65,8 +68,11 @@ const CATCH_WORDS = ['slurp', 'snap', 'thwip', 'thwap'];
 const WORD_TIME = 0.6;     // seconds a word stays up
 const TICK_TIME = 0.2;     // seconds the impact lines show on a catch
 const NEAR_MISS_R = 65;    // a miss this close to a fly counts as a near miss, px
-const PRICES = { magnet: 100, laser: 50 };   // flies
-const FLY_PRICES = [25, 50, 100, 200, 400, 800]; // each extra fly on screen; the last one is the most you can have
+const PRICES = {            // in flies. An item with several prices can be bought that many times.
+  fly: [25, 50, 100, 200, 400, 800],   // each puts one more fly on screen
+  laser: [50],
+  magnet: [100, 200],      // the second is the upgrade that grabs every fly nearby
+};
 const SELL_BACK = 0.9;     // how much of an item's price you get back for selling it
 const LASER_R = 30;        // size of the laser sight, px. A fly inside it when you let go is caught.
 const MAGNET_TIME = 0.08;  // seconds the magnet takes to pull in a near miss, at normal speed
@@ -247,10 +253,10 @@ function aim() {
   const power = MAX_REACH * H / MAX_PULL;
   return { x: -tip.x * power, y: -tip.y * power };
 }
-// Tapping the frog's back steps through the owned upgrades, then none
+// Tapping the frog's back steps through the upgrades you own, then none
 function tapBack() {
   const x = grab.x - canvas.offsetLeft - home.x, y = grab.y - home.y - (BACK_Y - MOUTH.y) * frogView.scale;
-  const choices = [...Object.keys(owned).filter(item => owned[item]), null];
+  const choices = [...WEARABLE.filter(item => level[item]), null];
   if (choices.length < 2 || Math.hypot(x, y) > 45) return;
   setActive(choices[(choices.indexOf(active) + 1) % choices.length]);
   buzz(BUZZ_SHOOT);
@@ -373,35 +379,34 @@ function save(key, value) {
 // ---- Shop: opens from the fly count. Upgrades are kept until sold. ----
 const shop = document.getElementById('shop');
 if (fresh) shop.style.backgroundImage = `url(art/shop.svg${fresh})`;
-const owned = { magnet: false, laser: false };
-let extraFlies = 0;        // bought so far
+if (fresh) for (const note of document.querySelectorAll('.note')) note.src += fresh;
+const level = { fly: 0, laser: 0, magnet: 0 };   // how many times each has been bought
+const WEARABLE = ['magnet', 'laser'];            // used one at a time
+const saveKey = item => item === 'fly' ? 'frog-extra-flies' : 'frog-' + item;
 let active = null;         // the upgrade in use, and shown on the frog's back: 'magnet', 'laser' or null
 function setActive(item) {
   active = item;
   save('frog-active', item || 'none');
 }
 // What the next one costs, or undefined if there's nothing left to buy
-const priceOf = item => item === 'fly' ? FLY_PRICES[extraFlies] : owned[item] ? undefined : PRICES[item];
-// What you get for selling one, or undefined if there's none to sell. Extra flies go back last one first.
-function refundOf(item) {
-  const paid = item === 'fly' ? FLY_PRICES[extraFlies - 1] : owned[item] ? PRICES[item] : undefined;
-  return paid && Math.floor(paid * SELL_BACK);
-}
-const SHOP_ITEMS = [...Object.keys(PRICES), 'fly'];
+const priceOf = item => PRICES[item][level[item]];
+// What you get for selling one, or undefined if there's none to sell. The last one bought goes back first.
+const refundOf = item => level[item] ? Math.floor(PRICES[item][level[item] - 1] * SELL_BACK) : undefined;
+const nameOf = (item, n) => item === 'fly' ? 'an extra fly' : n ? `the ${item} upgrade` : 'the ' + item;
 const SELL = ['M46 14C38 -6 4 -4 5 26C6 52 48 46 48 74C48 106 8 106 2 84', 'M44 0H4V100H46M4 50H38', 'M4 0V100H42', 'M4 0V100H42']
   .map((d, i) => `<path d="${d}" transform="translate(${[0, 80, 158, 230][i]})"/>`).join('');
 const priceTag = (num, x, y, size) =>              // a fly and a number beside it
   `<use href="#fly" x="${x}" y="${y}" width="${size * 1.12}" height="${size * 1.2}"/><g transform="translate(${x + size * 1.28} ${y + size * 0.1})">${num.art}</g>`;
 function showShop() {
-  for (const item of SHOP_ITEMS) {
-    const name = item === 'fly' ? 'an extra fly' : 'the ' + item;
+  document.querySelectorAll('.note').forEach((note, n) => { note.hidden = n !== level.magnet; });
+  for (const item in PRICES) {
     const price = priceOf(item), refund = refundOf(item), sold = price === undefined, short = flies < price;
     const buy = document.getElementById('buy-' + item), sell = document.getElementById('sell-' + item);
     buy.hidden = sold;
     buy.disabled = short;
     buy.classList.toggle('half', !sold && !!refund);   // makes room for the sell button
     if (!sold) {
-      buy.setAttribute('aria-label', `Buy ${name} for ${price} flies`);
+      buy.setAttribute('aria-label', `Buy ${nameOf(item, level[item])} for ${price} flies`);
       const h = refund ? 76 : 115, size = refund ? 38 : price < 100 ? 50 : 44, num = number(price, size);
       buy.innerHTML = `<svg viewBox="0 0 194 ${h}" aria-hidden="true" stroke-linejoin="round">${
         short ? plate(194, h, '#8f8a7c', '#736e62', '#a8a393') : plate(194, h, '#8ca24c', '#6c8238', '#c3d089')
@@ -409,7 +414,7 @@ function showShop() {
     }
     sell.hidden = !refund;
     if (!refund) continue;
-    sell.setAttribute('aria-label', `Sell ${name} for ${refund} flies`);
+    sell.setAttribute('aria-label', `Sell ${nameOf(item, level[item] - 1)} for ${refund} flies`);
     const num = number(refund, 30), x = (194 - 76 - 38 - num.width) / 2;
     sell.innerHTML = `<svg viewBox="0 0 194 76" aria-hidden="true" stroke-linejoin="round">${plate(194, 76, '#c98a4b', '#a2652f', '#e6b981')
       }<g transform="translate(97 38) scale(${Math.min(1, 158 / (194 - 2 * x))}) translate(-97 -38)"><g transform="translate(${x + 3} 26) scale(0.24) skewX(-9)" fill="none" stroke="${INK}" stroke-width="18" stroke-linecap="square">${SELL}</g>${
@@ -425,31 +430,22 @@ function deal(amount) {
 function buyItem(item) {
   const price = priceOf(item);
   if (price === undefined || flies < price || performance.now() - lastDeal < 350) return;
-  if (item === 'fly') {
-    save('frog-extra-flies', ++extraFlies);
-    targets.push(flyIn());
-  } else {
-    owned[item] = true;
-    save('frog-' + item, 1);
-    setActive(item);                               // put to use right away
-  }
+  save(saveKey(item), ++level[item]);
+  if (item === 'fly') targets.push(flyIn());
+  else setActive(item);                            // put to use right away
   deal(-price);
 }
 function sellItem(item) {
   const refund = refundOf(item);
   if (!refund || performance.now() - lastDeal < 350) return;
+  save(saveKey(item), --level[item]);
   if (item === 'fly') {
-    save('frog-extra-flies', --extraFlies);
     const free = targets.findIndex(g => !g.stuck && g !== locked);   // not one the tongue is busy with
     targets.splice(free, 1);                       // -1 takes the last one
-  } else {
-    owned[item] = false;
-    save('frog-' + item, 0);
-    if (active === item) setActive(Object.keys(owned).find(other => owned[other]) || null);
-  }
+  } else if (!level[item] && active === item) setActive(WEARABLE.find(other => level[other]) || null);
   deal(refund);
 }
-for (const item of SHOP_ITEMS) {
+for (const item in PRICES) {
   document.getElementById('buy-' + item).addEventListener('click', () => buyItem(item));
   document.getElementById('sell-' + item).addEventListener('click', () => sellItem(item));
 }
@@ -457,13 +453,12 @@ document.getElementById('flies').addEventListener('click', () => shop.showModal(
 document.getElementById('close').addEventListener('click', () => shop.close());
 shop.addEventListener('click', e => { if (e.target === shop) shop.close(); });   // tapped outside the panel
 try {
-  for (const item in owned) owned[item] = localStorage.getItem('frog-' + item) === '1';
+  for (const item in level) level[item] = clamp(parseInt(localStorage.getItem(saveKey(item)), 10) || 0, 0, PRICES[item].length);
   active = localStorage.getItem('frog-active');
   flies = Math.max(0, parseInt(localStorage.getItem('frog-flies'), 10) || 0);
-  extraFlies = clamp(parseInt(localStorage.getItem('frog-extra-flies'), 10) || 0, 0, FLY_PRICES.length);
 } catch {}
-if (!owned[active]) active = active !== 'none' && Object.keys(owned).find(item => owned[item]) || null;
-while (targets.length < 1 + extraFlies) targets.push(newTarget());
+if (!level[active]) active = active !== 'none' && WEARABLE.find(item => level[item]) || null;
+while (targets.length < 1 + level.fly) targets.push(newTarget());
 setFlies(flies);
 
 // A random catch word, but never the same one twice in a row
@@ -544,15 +539,18 @@ function update(dt) {
     }
     if (t === 1) {
       state = 'back'; t = 0;
-      if (nearest && nearest.gap < NEAR_MISS_R && !targets.some(g => g.stuck)) {
-        const g = nearest.fly;
-        if (active === 'magnet') {
+      const hit = targets.some(g => g.stuck), missed = !hit && nearest && nearest.gap < NEAR_MISS_R ? nearest.fly : null;
+      if (active === 'magnet') {
+        // The upgrade takes every fly near the end of the shot, even after a direct hit
+        const back = 1 - CATCH_ZONE / Math.max(CATCH_ZONE, Math.hypot(to.x, to.y)), tail = { x: to.x * back, y: to.y * back };
+        const near = g => distToSegment({ x: g.x * W - home.x, y: g.y * H - home.y }, tail, tip) < NEAR_MISS_R;
+        for (const g of targets) if (!g.stuck && (g === missed || (level.magnet > 1 && near(g)))) {
           g.stuck = { x: g.x * W - home.x - tip.x, y: g.y * H - home.y - tip.y };
           g.magnet = { ...g.stuck, t: 0 };
-        } else {
-          dodge(g);
-          effect = { kind: 'miss', word: 'bzzt', fly: g, below: g.goal.y < 0.16, t: 0 };
         }
+      } else if (missed) {
+        dodge(missed);
+        effect = { kind: 'miss', word: 'bzzt', fly: missed, below: missed.goal.y < 0.16, t: 0 };
       }
     }
   } else {
@@ -985,10 +983,11 @@ let pace = 1;
 function magnetMoment() {
   if (active !== 'magnet') return false;
   if (targets.some(g => g.magnet)) return true;
-  if (state !== 'out' || Math.hypot(to.x - tip.x, to.y - tip.y) > CATCH_ZONE || targets.some(g => g.stuck)) return false;
-  const gaps = targets.map(g => distToSegment({ x: g.x * W - home.x, y: g.y * H - home.y }, tip, to));
-  const gap = Math.min(...gaps);
-  return gap >= CATCH_R + TARGET_R && gap < NEAR_MISS_R;
+  if (state !== 'out' || Math.hypot(to.x - tip.x, to.y - tip.y) > CATCH_ZONE) return false;
+  const gaps = targets.filter(g => !g.stuck).map(g => distToSegment({ x: g.x * W - home.x, y: g.y * H - home.y }, tip, to));
+  const pulls = gap => gap >= CATCH_R + TARGET_R && gap < NEAR_MISS_R;
+  if (level.magnet > 1) return gaps.some(pulls);
+  return gaps.length === targets.length && pulls(Math.min(...gaps));   // only when nothing is hit directly
 }
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
@@ -1024,9 +1023,8 @@ if (!local && 'serviceWorker' in navigator) addEventListener('load', async () =>
 // Opening the page with ?flies=100 starts over with that many flies and no upgrades, for testing the shop
 const testFlies = new URLSearchParams(location.search).get('flies');
 if (local && testFlies !== null) {
-  for (const item in owned) { owned[item] = false; save('frog-' + item, 0); }
+  for (const item in level) save(saveKey(item), level[item] = 0);
   setActive(null);
-  save('frog-extra-flies', extraFlies = 0);
   targets.length = 1;
   setFlies(+testFlies || 0);
 }
