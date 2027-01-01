@@ -69,7 +69,7 @@ const WORD_TIME = 0.6;     // seconds a word stays up
 const TICK_TIME = 0.2;     // seconds the impact lines show on a catch
 const NEAR_MISS_R = 65;    // a miss this close to a fly counts as a near miss, px
 const PRICES = {            // in flies. An item with several prices can be bought that many times.
-  fly: [25, 50, 100, 200, 400, 800],   // each puts one more fly on screen
+  fly: [25, 50, 100, 200, 400, 800, 1200, 1600, 2000],   // each puts one more fly on screen
   laser: [50],
   magnet: [100, 200],      // the second is the upgrade that grabs every fly nearby
 };
@@ -407,7 +407,7 @@ function showShop() {
     buy.classList.toggle('half', !sold && !!refund);   // makes room for the sell button
     if (!sold) {
       buy.setAttribute('aria-label', `Buy ${nameOf(item, level[item])} for ${price} flies`);
-      const h = refund ? 76 : 115, size = refund ? 38 : price < 100 ? 50 : 44, num = number(price, size);
+      const h = refund ? 76 : 115, size = refund ? (price < 1000 ? 38 : 33) : price < 100 ? 50 : 44, num = number(price, size);
       buy.innerHTML = `<svg viewBox="0 0 194 ${h}" aria-hidden="true" stroke-linejoin="round">${
         short ? plate(194, h, '#8f8a7c', '#736e62', '#a8a393') : plate(194, h, '#8ca24c', '#6c8238', '#c3d089')
         }<g opacity="${short ? 0.55 : 1}">${priceTag(num, (194 - num.width - size * 1.28) / 2, h / 2 - size * 0.62, size)}</g></svg>`;
