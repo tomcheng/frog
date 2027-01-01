@@ -353,7 +353,7 @@ function number(n, height) {
     x += w + 32;
   }
   const k = height / 100;
-  return { width: (x - 32) * k, art: `<g transform="scale(${k}) skewX(-9)" fill="none" stroke-linejoin="round">
+  return { width: (x - 32) * k, art: `<g transform="scale(${k})" fill="none" stroke-linejoin="round">
     <g stroke="${INK}" stroke-width="46" stroke-linecap="round">${art}</g><g stroke="#efe6c8" stroke-width="20" stroke-linecap="square">${art}</g></g>` };
 }
 function plate(w, h, color, shade, shine) {        // slightly uneven, with a darker lower edge
@@ -417,7 +417,7 @@ function showShop() {
     sell.setAttribute('aria-label', `Sell ${nameOf(item, level[item] - 1)} for ${refund} flies`);
     const num = number(refund, 30), x = (194 - 76 - 38 - num.width) / 2;
     sell.innerHTML = `<svg viewBox="0 0 194 76" aria-hidden="true" stroke-linejoin="round">${plate(194, 76, '#c98a4b', '#a2652f', '#e6b981')
-      }<g transform="translate(97 38) scale(${Math.min(1, 158 / (194 - 2 * x))}) translate(-97 -38)"><g transform="translate(${x + 3} 26) scale(0.24) skewX(-9)" fill="none" stroke="${INK}" stroke-width="18" stroke-linecap="square">${SELL}</g>${
+      }<g transform="translate(97 38) scale(${Math.min(1, 158 / (194 - 2 * x))}) translate(-97 -38)"><g transform="translate(${x + 3} 26) scale(0.24)" fill="none" stroke="${INK}" stroke-width="18" stroke-linecap="square">${SELL}</g>${
       priceTag(num, x + 76, 19, 30)}</g></svg>`;
   }
 }
