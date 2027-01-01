@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Frog</title>
 <meta name="theme-color" content="#18171a">
+<link rel="preload" as="image" href="art/shop.svg">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -12,32 +13,20 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #18171a; overscroll-behavior: none; }
   canvas { position: fixed; inset: 0; margin: 0 auto; width: min(100%, 62vh); height: 100%; touch-action: none;
            -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  #flies { position: fixed; top: calc(env(safe-area-inset-top) + 12px); right: calc(max(0px, (100vw - 62vh) / 2) + 12px);
-           display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 8px; box-sizing: border-box;
-           background: #e6dfc8; border: 2.5px solid #18171a; border-radius: 15px; box-shadow: 0 3px 0 #18171a;
-           font: 800 16px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: #18171a;
-           -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  #flies::after { content: ''; position: absolute; inset: -12px; }   /* easier to tap than it looks */
-  #flies:active, #shop button:enabled:active { transform: translateY(3px); box-shadow: none; }
-  .fly { width: 22px; height: 22px; }
-  #shop { width: min(340px, 100vw - 32px); box-sizing: border-box; padding: 0; color: #18171a; background: #e6dfc8;
-          border: 3px solid #18171a; border-radius: 18px; box-shadow: 0 5px 0 #18171a; font: 500 14px/1.35 system-ui, sans-serif;
-          -webkit-user-select: none; user-select: none; }
+  button { padding: 0; border: 0; background: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+           -webkit-user-select: none; user-select: none; }
+  button:enabled:active { transform: translateY(2px) scale(0.97); }
+  button svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  #flies { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: calc(max(0px, (100vw - 62vh) / 2) + 10px); height: 38px; }
+  #flies svg { width: auto; }
+  #flies::after { content: ''; position: absolute; inset: -10px; }   /* easier to tap than it looks */
+  /* The sign is art/shop.svg, 720 x 480; the buttons are placed on it in the same units */
+  #shop { width: min(380px, 100vw - 20px); aspect-ratio: 720 / 480; padding: 0; border: 0; overflow: visible;
+          background: url(art/shop.svg) center / 100% 100%; }
   #shop::backdrop { background: rgb(24 23 26 / 0.6); }
-  #shop > div { padding: 16px; }
-  #shop header, .item { display: flex; align-items: center; gap: 12px; }
-  #shop header { justify-content: space-between; margin-bottom: 14px; }
-  #shop h2, #shop h3, #shop p { margin: 0; }
-  #shop h2 { font-size: 20px; font-weight: 800; }
-  #shop h3 { font-size: 16px; font-weight: 800; }
-  .item > div { flex: 1; }
-  .item > svg { width: 44px; height: 44px; flex: none; }
-  #shop button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 40px; padding: 0 12px;
-                 font: 800 15px/1 system-ui, sans-serif; color: #18171a; background: #98ae56; border: 2.5px solid #18171a;
-                 border-radius: 12px; box-shadow: 0 3px 0 #18171a; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  #shop #close { padding: 0; background: #cfc6ab; }
-  #shop button:disabled { background: #cfc6ab; color: #6b665a; box-shadow: none; }
-  #shop button:disabled .fly { opacity: 0.5; }
+  #shop button { position: absolute; }
+  #close { left: 84%; top: 11%; width: 13%; height: 19.5%; }
+  #buy-magnet { left: 67%; top: 56%; width: 27%; height: 24%; }
 </style>
 </head>
 <body>
@@ -50,19 +39,17 @@
     <circle cx="-29" cy="-4" r="7" fill="#fff" stroke="none"/>
   </symbol>
 </svg>
-<button id="flies" aria-label="Flies caught, open the shop"><svg class="fly"><use href="#fly"/></svg><span id="count">0</span></button>
-<dialog id="shop">
-  <div>
-    <header><h2>Shop</h2><button id="close" aria-label="Close">✕</button></header>
-    <section class="item">
-      <svg viewBox="0 0 48 48" stroke="#18171a" stroke-width="3" stroke-linejoin="round">
-        <path fill="#b65761" d="M6 6H17V25A7 7 0 0 0 31 25V6H42V25A18 18 0 0 1 6 25Z"/>
-        <path fill="#dfe3e0" d="M6 6H17V15H6ZM31 6H42V15H31Z"/>
-      </svg>
-      <div><h3>Magnet</h3><p>Near misses get sucked onto your tongue.</p></div>
-      <button id="buy-magnet"></button>
-    </section>
-  </div>
+<button id="flies" aria-label="Open the shop"></button>
+<dialog id="shop" aria-label="Shop">
+  <button id="close" aria-label="Close">
+    <svg viewBox="0 0 94 94" stroke="#18171a" stroke-linejoin="round" stroke-linecap="round">
+      <path fill="#a3a9a7" stroke-width="8" d="M46 5C70 4 89 23 89 46C90 71 71 89 47 89C23 90 5 71 5 47C4 23 23 5 46 5Z"/>
+      <path fill="#737a7b" stroke="none" d="M9 54C14 74 29 85 47 85C67 85 82 71 85 53C78 68 64 76 47 76C30 76 16 69 9 54Z"/>
+      <path fill="none" stroke="#dfe3e0" stroke-width="4" d="M15 36C19 25 26 18 36 14"/>
+      <path fill="none" stroke-width="21" d="M33 33L61 61M61 32L33 62"/><path fill="none" stroke="#c23f55" stroke-width="9" d="M33 33L61 61M61 32L33 62"/>
+    </svg>
+  </button>
+  <button id="buy-magnet"></button>
 </dialog>
 <script>
 // ---- Feel: tweak these ----
@@ -72,7 +59,7 @@ const CATCH_WORDS = ['slurp', 'snap', 'thwip', 'thwap'];
 const WORD_TIME = 0.6;     // seconds a word stays up
 const TICK_TIME = 0.2;     // seconds the impact lines show on a catch
 const NEAR_MISS_R = 65;    // a miss this close to a fly counts as a near miss, px
-const MAGNET_PRICE = 100;  // flies
+const MAGNET_PRICE = 50;   // flies
 const MAGNET_TIME = 0.09;  // seconds a magnet takes to pull in a near miss
 const CATCH_ZONE = 40;     // only the last this many px of a shot can catch
 const CATCH_R = 17;        // how close the tongue's end must get to a fly
@@ -182,6 +169,7 @@ function paintScene() {
 addEventListener('resize', resize);
 resize();
 
+let clock = 0;             // seconds played, for the steam and wings; stops while the shop is open
 // state: 'idle' | 'pull' | 'out' | 'back'
 let state = 'idle';
 let tip = { x: 0, y: 0 };  // tip position relative to home
@@ -301,11 +289,38 @@ function dodge(g) {
   g.vy = best.dy / (best.far || 1) * DODGE_SPEED;
 }
 
+// Hand-drawn numbers and metal plates, to match the art. Digits are strokes 100 tall: [path, width].
+const DIGITS = [
+  ['M27 0C-4 0 -4 100 27 100C58 100 58 0 27 0Z', 54], ['M4 18L22 0V100', 26], ['M4 24C8 -8 50 -8 48 28C46 50 14 70 4 100H50', 50],
+  ['M6 10C20 -8 48 -2 46 24C45 44 30 47 18 47C34 47 52 54 50 74C48 104 14 108 4 86', 50], ['M38 100V0L2 68H54', 54],
+  ['M46 0H10L7 46C24 32 50 42 50 68C50 104 14 108 3 86', 50], ['M44 6C20 -4 4 30 4 64C4 112 50 112 50 68C50 36 14 36 5 62', 52],
+  ['M2 0H50L20 100', 50], ['M27 0C2 0 2 47 27 47C56 47 56 100 27 100C-2 100 -2 47 27 47C52 47 52 0 27 0Z', 54],
+  ['M10 94C34 104 50 70 50 36C50 -12 4 -12 4 32C4 64 40 64 49 38', 52],
+];
+function number(n, height) {
+  let x = 0, art = '';
+  for (const c of String(n)) {
+    const [d, w] = DIGITS[c];
+    art += `<path d="${d}" transform="translate(${x})"/>`;
+    x += w + 32;
+  }
+  const k = height / 100;
+  return { width: (x - 32) * k, art: `<g transform="scale(${k}) skewX(-9)" fill="none" stroke-linejoin="round">
+    <g stroke="${INK}" stroke-width="46" stroke-linecap="round">${art}</g><g stroke="#efe6c8" stroke-width="20" stroke-linecap="square">${art}</g></g>` };
+}
+function plate(w, h, color, shade, shine) {        // slightly uneven, with a darker lower edge
+  const d = `M9 6L${w * 0.5} 4L${w - 8} 7L${w - 4} ${h * 0.5}L${w - 8} ${h - 6}L${w * 0.4} ${h - 4}L8 ${h - 7}L4 ${h * 0.45}Z`;
+  return `<path d="${d}" fill="${color}"/><path d="M5 ${h * 0.74}L${w * 0.5} ${h * 0.78}L${w - 5} ${h * 0.72}L${w - 8} ${h - 6}L8 ${h - 7}Z" fill="${shade}"/>
+    <path d="M16 13L${w * 0.6} 12" stroke="${shine}" stroke-width="4" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${INK}" stroke-width="7"/>`;
+}
+
 // Flies caught so far, to spend later. Kept on this device between visits.
 let flies = 0;
 function setFlies(n) {
   flies = n;
-  document.getElementById('count').textContent = n;
+  const num = number(n, 40), w = 92 + num.width;
+  document.getElementById('flies').innerHTML = `<svg viewBox="0 0 ${w} 76" aria-hidden="true" stroke-linejoin="round">${
+    plate(w, 76, '#a3a9a7', '#737a7b', '#dfe3e0')}<use href="#fly" x="16" y="12" width="46" height="46"/><g transform="translate(70 16)">${num.art}</g></svg>`;
   save('frog-flies', n);
   showShop();
 }
@@ -316,9 +331,14 @@ function save(key, value) {
 // ---- Shop: opens from the fly count. Upgrades are kept for good. ----
 const shop = document.getElementById('shop'), buyMagnet = document.getElementById('buy-magnet');
 let magnet = false;
+const OWNED = `<g transform="translate(18 34) rotate(-8 80 20)"><path d="M-12 -14L170 -18L174 56L-8 60Z" fill="none" stroke="#a23348" stroke-width="7"/><g fill="none" stroke="#a23348" stroke-width="20" stroke-linejoin="round" stroke-linecap="square" transform="translate(0 0) scale(0.4) skewX(-9)"><path d="M27 0C-4 0 -4 100 27 100C58 100 58 0 27 0Z" transform="translate(0 0.0) rotate(0.0 27 50)"/><path d="M0 0L14 100L32 34L50 100L64 0" transform="translate(82 0.0) rotate(0.0 27 50)"/><path d="M4 100V0L50 100V0" transform="translate(174 0.0) rotate(0.0 27 50)"/><path d="M44 0H4V100H46M4 50H38" transform="translate(256 0.0) rotate(0.0 27 50)"/><path d="M4 0V100H18C60 96 60 4 18 0H4" transform="translate(330 0.0) rotate(0.0 27 50)"/></g></g>`;
 function showShop() {
-  buyMagnet.disabled = magnet || flies < MAGNET_PRICE;
-  buyMagnet.innerHTML = magnet ? 'Owned' : `<svg class="fly"><use href="#fly"/></svg>${MAGNET_PRICE}`;
+  const short = flies < MAGNET_PRICE, num = number(MAGNET_PRICE, 50), x = (194 - num.width - 60) / 2;
+  buyMagnet.disabled = magnet || short;
+  buyMagnet.setAttribute('aria-label', magnet ? 'Magnet, owned' : `Buy the magnet for ${MAGNET_PRICE} flies`);
+  buyMagnet.innerHTML = `<svg viewBox="0 0 194 115" aria-hidden="true" stroke-linejoin="round">${magnet ? OWNED
+    : `${short ? plate(194, 115, '#8f8a7c', '#736e62', '#a8a393') : plate(194, 115, '#8ca24c', '#6c8238', '#c3d089')
+      }<g opacity="${short ? 0.55 : 1}"><use href="#fly" x="${x}" y="24" width="56" height="60"/><g transform="translate(${x + 64} 29)">${num.art}</g></g>`}</svg>`;
 }
 buyMagnet.addEventListener('click', () => {
   if (magnet || flies < MAGNET_PRICE) return;
@@ -533,7 +553,7 @@ function createSteam() {
   // Phones can drop the graphics context in the background: start again if so
   canvas.addEventListener('webglcontextlost', () => { steam = null; setTimeout(() => { steam = createSteam(); }, 500); });
   return () => {
-    gl.uniform1f(time, 100 + performance.now() / 1000 * STEAM_SPEED);
+    gl.uniform1f(time, 100 + clock * STEAM_SPEED);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     ctx.save();
     ctx.beginPath();
@@ -635,7 +655,7 @@ const WINGS = [
 ];
 const FLY_LEGS = new Path2D('M-10 14L-20 34M8 16L4 38M24 14L28 34');
 function flyShape() {
-  const beat = Math.floor(performance.now() / 42) % 2 ? 0.3 : -0.25;
+  const beat = Math.floor(clock / 0.042) % 2 ? 0.3 : -0.25;
   ctx.lineCap = ctx.lineJoin = 'round';
   ctx.lineWidth = 6;
   ctx.strokeStyle = INK;
@@ -754,9 +774,12 @@ function draw() {
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
-  moveFlies(dt);
-  update(dt);
-  turnHead(dt);
+  if (!shop.open) {                                // everything holds still behind the shop
+    clock += dt;
+    moveFlies(dt);
+    update(dt);
+    turnHead(dt);
+  }
   last = now;
   draw();
   requestAnimationFrame(frame);
